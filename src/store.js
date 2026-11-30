@@ -138,8 +138,8 @@ export function createStore ({ dir, log = console, rng = Math.random }) {
   const file = path.join(dir, 'state.json')
 
   async function load () {
-    await fs.mkdir(dir, { recursive: true })
     try {
+      await fs.mkdir(dir, { recursive: true })
       const raw = await fs.readFile(file, 'utf8')
       const parsed = JSON.parse(raw)
       const tags = Array.isArray(parsed?.tags) ? parsed.tags.map(normalizeTag).filter(Boolean) : []
@@ -159,7 +159,11 @@ export function createStore ({ dir, log = console, rng = Math.random }) {
     }
   }
 
-  const ready = load()
+  // Load never rejects: a missing directory is a warn-and-start-empty event, and
+  // an unawaited rejection here would surface after the plugin is disposed.
+  const ready = load().catch(error => {
+    log.warn?.(`[better-tag] could not open ${dir}: ${error.message}`)
+  })
 
   function persist () {
     const snapshot = JSON.stringify(data)

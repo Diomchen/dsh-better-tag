@@ -168,3 +168,15 @@ test('an inline tag without a color gets a palette color instead of the first sl
   const state = await store.setSession({ sessionId: 's1', inlineTags: [{ name: 'temp' }] })
   assert.equal(state.sessions.s1.inlineTags[0].color, '#f0a35e')
 })
+
+test('an unusable store directory starts empty instead of rejecting later', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'better-tag-unusable-'))
+  const blocker = path.join(root, 'not-a-directory')
+  await fs.writeFile(blocker, 'blocked', 'utf8')
+  const warnings = []
+  const store = createStore({ dir: path.join(blocker, 'nested'), log: { warn: message => warnings.push(message) } })
+  await store.ready
+  assert.deepEqual(store.state(), { version: 1, tags: [], sessions: {} })
+  assert.equal(warnings.length, 1)
+  await fs.rm(root, { recursive: true, force: true })
+})
