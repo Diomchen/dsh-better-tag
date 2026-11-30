@@ -65,6 +65,8 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview.png" alt="会话总览：按项目分组的清单，组头带计数，未挂靠组显示目录末段" width="1000">
 
+<img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-picker.png" alt="会话总览：点开搜索框后的标签气泡墙与键盘提示" width="1000">
+
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-filter.png" alt="会话总览：两个标签选中后的筛选条、全部包含/任一 切换与筛出的会话" width="1000">
 
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-flat.png" alt="会话总览的平铺模式：每行显示项目色点与名字" width="1000">

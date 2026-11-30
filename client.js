@@ -1006,6 +1006,7 @@ window.__ModuleLoader__.load({
       const [tagQuery, setTagQuery] = useState('')
       const [dropOpen, setDropOpen] = useState(false)
       const [tagCursor, setTagCursor] = useState(0)
+      const [tagKeys, setTagKeys] = useState(false)
       const [showArchived, setShowArchived] = useState(false)
       const [viewPrefs, setViewPrefs] = useState(readViewPrefs)
       const filterRef = useRef(null)
@@ -1160,7 +1161,12 @@ window.__ModuleLoader__.load({
         if (isComposingKey(event)) return
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault()
+          const first = !tagKeys
+          setTagKeys(true)
+          // The first arrow press lands on the first option instead of skipping it,
+          // and only then does the cursor become visible.
           if (!dropOpen) { setDropOpen(true); setTagCursor(0); return }
+          if (first) { setTagCursor(0); return }
           moveTagRow(event.key === 'ArrowDown' ? 1 : -1)
         } else if (dropOpen && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
           event.preventDefault()
@@ -1327,6 +1333,7 @@ window.__ModuleLoader__.load({
                     role: 'listbox',
                     'aria-multiselectable': 'true',
                     'aria-label': t('tags'),
+                    onMouseMove: () => { if (tagKeys) setTagKeys(false) },
                   },
                     matchingTags.map((option, position) => {
                       const isSelected = selectedTags.includes(option.tag.id)
@@ -1340,7 +1347,7 @@ window.__ModuleLoader__.load({
                         'aria-selected': isSelected ? 'true' : 'false',
                         className: 'bt-tagbubble' +
                           (isSelected ? ' is-selected' : '') +
-                          (position === tagIndex ? ' is-active' : ''),
+                          (tagKeys && position === tagIndex ? ' is-active' : ''),
                         style: { '--bt-bubble': option.tag.color },
                         onMouseDown: event => { event.preventDefault(); toggleTag(option.tag.id) },
                       },
@@ -1609,7 +1616,8 @@ window.__ModuleLoader__.load({
 .bt-filter-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bt-filter-row.is-second{justify-content:space-between}
 .bt-tagsearch{position:relative;display:flex;align-items:center;gap:6px;flex:0 1 260px;min-width:180px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:6px;background:var(--dsw-alias-bg-2,rgba(127,127,127,.05))}
-.bt-tagsearch:focus-within{border-color:#5468a8;box-shadow:0 0 0 3px rgba(124,156,255,.14)}
+.bt-panel .bt-tagsearch .bt-taginput:focus-visible{outline:none}
+.bt-tagsearch:focus-within{border-color:#6b7fc4;box-shadow:0 0 0 2px rgba(124,156,255,.45)}
 .bt-tagsearch-icon{display:grid;place-items:center;flex:0 0 auto;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
 .bt-taginput{flex:1;min-width:0;height:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;outline:none}
 .bt-taginput::placeholder{color:var(--dsw-alias-text-3,rgba(255,255,255,.58))}
@@ -1620,7 +1628,7 @@ window.__ModuleLoader__.load({
 .bt-tagbubble{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;cursor:pointer;font:inherit;font-size:11.5px;border:1px solid color-mix(in srgb, var(--bt-bubble) 42%, transparent);background:color-mix(in srgb, var(--bt-bubble) 13%, transparent);color:var(--bt-bubble)}
 .bt-tagbubble:hover{background:color-mix(in srgb, var(--bt-bubble) 24%, transparent)}
 .bt-tagbubble.is-selected{background:color-mix(in srgb, var(--bt-bubble) 26%, transparent);border-color:color-mix(in srgb, var(--bt-bubble) 72%, transparent);color:#fff}
-.bt-tagbubble.is-active{outline:2px solid rgba(124,156,255,.9);outline-offset:1px}
+.bt-tagbubble.is-active{outline:2px solid rgba(138,180,255,.95);outline-offset:-1px}
 .bt-tagbubble-count{font-size:10px;opacity:.72;font-variant-numeric:tabular-nums}
 .bt-tagpop-empty{padding:8px 6px;font-size:11.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
 .bt-tagpop-hint{margin-top:8px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18));font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.58))}
