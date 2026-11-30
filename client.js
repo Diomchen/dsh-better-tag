@@ -40,15 +40,28 @@ window.__ModuleLoader__.load({
         running: '进行中',
         done: '已完成',
         idle: '空闲',
-        all: '全部',
         showArchived: '显示归档',
         total: '共',
         projects: '个项目',
+        tagSearch: '搜索标签，可多选…',
+        tags: '标签',
+        tagMode: '多标签匹配方式',
+        modeAll: '全部包含',
+        modeAny: '任一',
+        clearFilter: '清除筛选',
+        selectedTags: '已选 {n} 个标签',
+        selectedTagsLabel: '已选标签',
+        filteredOf: '筛出 {n} / {total} 条',
+        filterHint: '按标签筛选；选两个以上可切「全部包含 / 任一」',
+        removeTag: '移除标签 {name}',
+        noTagMatch: '没有名为「{name}」的标签',
+        tagKeys: '方向键移动 · 回车切换 · Esc 关闭 · 退格删末项',
+        emptyTitle: '没有命中这些标签的会话',
+        emptyHintAll: '切到「任一」可以放宽条件，或清除筛选重新开始。',
+        emptyHintAny: '换一个标签，或清除筛选重新开始。',
         viewGrouped: '按项目',
         viewFlat: '平铺',
         unassigned: '未挂靠',
-        allProjects: '全部项目',
-        projectFilter: '项目筛选',
         viewLabel: '视图',
         collapse: '折叠',
         expand: '展开',
@@ -107,15 +120,28 @@ window.__ModuleLoader__.load({
         running: 'Running',
         done: 'Done',
         idle: 'Idle',
-        all: 'All',
         showArchived: 'Show archived',
         total: 'Total',
         projects: 'projects',
+        tagSearch: 'Search tags…',
+        tags: 'Tags',
+        tagMode: 'Tag match mode',
+        modeAll: 'All of',
+        modeAny: 'Any of',
+        clearFilter: 'Clear filters',
+        selectedTags: '{n} tags selected',
+        selectedTagsLabel: 'Selected tags',
+        filteredOf: '{n} of {total} shown',
+        filterHint: 'Filter by tags; pick two or more to switch all-of / any-of',
+        removeTag: 'Remove tag {name}',
+        noTagMatch: 'No tag named "{name}"',
+        tagKeys: 'Arrows move · Enter toggles · Esc closes · Backspace removes',
+        emptyTitle: 'No session matches these tags',
+        emptyHintAll: 'Switch to any-of to loosen it, or clear the filter.',
+        emptyHintAny: 'Try another tag, or clear the filter.',
         viewGrouped: 'By project',
         viewFlat: 'Flat',
         unassigned: 'Unassigned',
-        allProjects: 'All projects',
-        projectFilter: 'Project filter',
         viewLabel: 'View',
         collapse: 'Collapse',
         expand: 'Expand',
@@ -452,6 +478,22 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    function SearchIcon ({ size = 12 }) {
+      return h('svg', { viewBox: '0 0 16 16', width: size, height: size, 'aria-hidden': true },
+        h('path', {
+          d: 'M7.2 2.6a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2ZM10.6 10.6 14 14',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round',
+        }))
+    }
+
+    function CloseIcon ({ size = 10 }) {
+      return h('svg', { viewBox: '0 0 16 16', width: size, height: size, 'aria-hidden': true },
+        h('path', {
+          d: 'M4 4l8 8M12 4l-8 8',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round',
+        }))
+    }
+
     function TagIcon ({ size = 14 }) {
       return h('svg', { viewBox: '0 0 16 16', width: size, height: size, 'aria-hidden': true },
         h('path', {
@@ -645,9 +687,7 @@ window.__ModuleLoader__.load({
       const needle = queryName.toLowerCase()
       const exactMatch = queryName !== '' && snap.tags.some(tag => tag.name.toLowerCase() === needle)
       const canCreate = queryName !== '' && queryName.length <= 16 && !exactMatch
-      const matching = needle === ''
-        ? snap.tags
-        : snap.tags.filter(tag => tag.name.toLowerCase().includes(needle))
+      const matching = searchTagsByName(snap.tags, queryName)
       const rect = current.rect
       const width = 264
       const left = Math.max(8, Math.min(rect?.left ?? 16, window.innerWidth - width - 8))
@@ -669,7 +709,7 @@ window.__ModuleLoader__.load({
       }
 
       const onSearchKeyDown = event => {
-        const composing = event.nativeEvent?.isComposing === true || event.nativeEvent?.keyCode === 229
+        const composing = isComposingKey(event)
         if (event.key === 'Escape') {
           if (composing) return
           if (query !== '') { setQuery(''); return }
@@ -760,7 +800,7 @@ window.__ModuleLoader__.load({
           onKeyDown: event => {
             if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
             event.preventDefault()
-            if (event.nativeEvent?.isComposing === true || event.nativeEvent?.keyCode === 229 || event.nativeEvent?.repeat === true) return
+            if (isComposingKey(event)) return
             void addInlineTag(sessionId, tempDraft).then(() => setTempDraft(''))
           },
         }),
@@ -807,6 +847,9 @@ window.__ModuleLoader__.load({
     }
     /** Statuses the count row reports, in display order. */
     const COUNTED = ['pending', 'unread', 'running', 'done']
+
+    /** Tag filter conjunction: need every selected tag, or just one of them. */
+    const TAG_MATCH = { all: 'all', any: 'any' }
 
     /** Bucket key for sessions whose directory belongs to no registered workspace. */
     const UNASSIGNED = '__unassigned__'
@@ -912,6 +955,36 @@ window.__ModuleLoader__.load({
       return best === null ? null : index.byPath.get(best)
     }
 
+    /**
+     * Does a session satisfy the tag filter?
+     *
+     * `selected` holds library tag ids and `mode` is 'all' (every selected tag
+     * must be on the session) or 'any' (at least one). No selection matches all.
+     */
+    function tagFilterMatches (ownedTagIds, filterTagIds, mode) {
+      if (filterTagIds.length === 0) return true
+      const owned = new Set(ownedTagIds)
+      return mode === TAG_MATCH.any
+        ? filterTagIds.some(id => owned.has(id))
+        : filterTagIds.every(id => owned.has(id))
+    }
+
+    /**
+     * A keydown that belongs to an IME composition must not fire a shortcut:
+     * `isComposing`, the legacy keyCode 229, or a held-key repeat.
+     */
+    function isComposingKey (event) {
+      return event.nativeEvent?.isComposing === true ||
+        event.nativeEvent?.keyCode === 229 ||
+        event.nativeEvent?.repeat === true
+    }
+
+    /** Case-insensitive tag search; an empty needle keeps every item. */
+    function searchTagsByName (items, needle, nameOf = item => item.name) {
+      const trimmed = needle.trim().toLowerCase()
+      return trimmed === '' ? items : items.filter(item => nameOf(item).toLowerCase().includes(trimmed))
+    }
+
     function OverviewPanel (props) {
       const ids = props.useSessions(state => state.ids)
       const byId = props.useSessions(state => state.byId)
@@ -920,10 +993,15 @@ window.__ModuleLoader__.load({
       const statuses = props.useSessionStatus(map => map)
       const snap = useStore()
       const currentUi = useUi()
-      const [filterTag, setFilterTag] = useState(null)
+      const [selectedTags, setSelectedTags] = useState([])
+      const [tagMode, setTagMode] = useState(TAG_MATCH.all)
+      const [tagQuery, setTagQuery] = useState('')
+      const [dropOpen, setDropOpen] = useState(false)
+      const [tagCursor, setTagCursor] = useState(0)
       const [showArchived, setShowArchived] = useState(false)
-      const [filterProject, setFilterProject] = useState(null)
       const [viewPrefs, setViewPrefs] = useState(readViewPrefs)
+      const filterRef = useRef(null)
+      const barRef = useRef(null)
       const [importText, setImportText] = useState('')
       const [report, setReport] = useState(null)
       const fileRef = useRef(null)
@@ -968,9 +1046,11 @@ window.__ModuleLoader__.load({
       const projectBySession = new Map()
       for (const summary of all) projectBySession.set(summary.id, projectFor(summary))
 
+      const tagIdsOf = sessionId => snap.sessions[sessionId]?.tagIds ?? []
+
       const rows = all
         .filter(summary => showArchived || !archived.has(summary.id))
-        .filter(summary => filterTag === null || (snap.sessions[summary.id]?.tagIds ?? []).includes(filterTag))
+        .filter(summary => tagFilterMatches(tagIdsOf(summary.id), selectedTags, tagMode))
         .map(summary => ({
           summary,
           status: statusOf(summary.id, statuses, snap.sessions),
@@ -979,34 +1059,14 @@ window.__ModuleLoader__.load({
         .sort((a, b) => (STATUS[a.status].rank - STATUS[b.status].rank) ||
           ((b.summary.updatedAt ?? 0) - (a.summary.updatedAt ?? 0)))
 
-      // Facet counts ignore the project filter itself, so a chosen project never
-      // hides the number it was chosen by.
-      const projectCounts = new Map()
-      for (const row of rows) {
-        const facet = projectCounts.get(row.project.key) ?? { project: row.project, count: 0 }
-        facet.count += 1
-        projectCounts.set(row.project.key, facet)
-      }
-      const facets = [...projectCounts.values()]
-        .sort((a, b) => (b.count - a.count) || a.project.name.localeCompare(b.project.name))
-
-      // The subtitle counts registered projects, so archiving every session of
-      // a project (or filtering by tag) never changes the number.
+      // The subtitle counts registered projects, so archiving every session of a
+      // project (or narrowing by tag) never changes the number.
       const projectTotal = index.paths.length
-      // A project can disappear (archived, deleted workspace); fall back to the
-      // unfiltered list instead of showing a dead end.
-      const projectKeys = facets.map(facet => facet.project.key)
-      const activeProject = projectKeys.includes(filterProject) ? filterProject : null
-      const facetsKey = projectKeys.join('|')
-      useEffect(() => {
-        if (filterProject !== null && !facetsKey.split('|').includes(filterProject)) setFilterProject(null)
-      }, [filterProject, facetsKey])
-      const visible = activeProject === null ? rows : rows.filter(row => row.project.key === activeProject)
 
       const groups = []
       if (!viewPrefs.flat) {
         const buckets = new Map()
-        for (const row of visible) {
+        for (const row of rows) {
           let bucket = buckets.get(row.project.key)
           if (bucket === undefined) {
             bucket = { project: row.project, rows: [], score: 0, latest: 0 }
@@ -1020,12 +1080,25 @@ window.__ModuleLoader__.load({
         groups.sort((a, b) => (b.score - a.score) || (b.latest - a.latest) || a.project.name.localeCompare(b.project.name))
       }
 
+      // Counts describe the current filter; unfiltered they are the totals.
       const counts = Object.fromEntries(COUNTED.map(status => [status, 0]))
+      for (const row of rows) if (counts[row.status] !== undefined) counts[row.status] += 1
+
+      // Tag picker data. Usage ignores the tag filter itself, so a chosen tag
+      // never hides the count it was chosen by.
+      const tagUsage = new Map()
       for (const summary of all) {
         if (archived.has(summary.id) && !showArchived) continue
-        const status = statusOf(summary.id, statuses, snap.sessions)
-        if (counts[status] !== undefined) counts[status] += 1
+        for (const id of tagIdsOf(summary.id)) tagUsage.set(id, (tagUsage.get(id) ?? 0) + 1)
       }
+      const tagOptions = snap.tags
+        .map(tag => ({ tag, count: tagUsage.get(tag.id) ?? 0 }))
+        .sort((a, b) => (b.count - a.count) || a.tag.name.localeCompare(b.tag.name))
+      const matchingTags = searchTagsByName(tagOptions, tagQuery, option => option.tag.name)
+      const tagIndex = Math.min(tagCursor, Math.max(0, matchingTags.length - 1))
+      const selectedTagObjects = selectedTags
+        .map(id => snap.tags.find(tag => tag.id === id))
+        .filter(tag => tag !== undefined)
 
       const setView = next => {
         setViewPrefs(next)
@@ -1038,6 +1111,78 @@ window.__ModuleLoader__.load({
           : [...viewPrefs.collapsed, key].slice(-COLLAPSED_LIMIT)
         setView({ ...viewPrefs, collapsed })
       }
+
+      const setTags = next => {
+        setSelectedTags(next)
+        setTagCursor(0)
+      }
+      const toggleTag = id => {
+        setTags(selectedTags.includes(id)
+          ? selectedTags.filter(item => item !== id)
+          : [...selectedTags, id])
+        setTagQuery('')
+      }
+      const removeTag = id => setTags(selectedTags.filter(item => item !== id))
+      const clearFilters = () => {
+        setTags([])
+        setTagQuery('')
+        setDropOpen(false)
+      }
+
+      // The picker is a wrapped wall of bubbles, so vertical movement follows
+      // the rendered rows instead of the flat index.
+      const moveTagRow = step => {
+        const nodes = [...(filterRef.current?.querySelectorAll('[data-tag-index]') ?? [])]
+        const current = nodes[tagIndex]
+        if (current === undefined) return
+        const tops = [...new Set(nodes.map(node => node.offsetTop))].sort((a, b) => a - b)
+        const nextTop = tops[tops.indexOf(current.offsetTop) + step]
+        if (nextTop === undefined) return
+        const row = nodes
+          .map((node, index) => ({ node, index }))
+          .filter(entry => entry.node.offsetTop === nextTop)
+        const best = row.reduce((closest, entry) =>
+          Math.abs(entry.node.offsetLeft - current.offsetLeft) < Math.abs(closest.node.offsetLeft - current.offsetLeft)
+            ? entry
+            : closest)
+        setTagCursor(best.index)
+      }
+
+      const onTagKeyDown = event => {
+        if (isComposingKey(event)) return
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          if (!dropOpen) { setDropOpen(true); setTagCursor(0); return }
+          moveTagRow(event.key === 'ArrowDown' ? 1 : -1)
+        } else if (dropOpen && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+          event.preventDefault()
+          setTagCursor(Math.min(matchingTags.length - 1, Math.max(0, tagIndex + (event.key === 'ArrowRight' ? 1 : -1))))
+        } else if (event.key === 'Enter') {
+          const option = matchingTags[tagIndex]
+          if (dropOpen && option !== undefined) { event.preventDefault(); toggleTag(option.tag.id) }
+        } else if (event.key === 'Escape') {
+          if (dropOpen) { event.preventDefault(); setDropOpen(false) } else if (tagQuery !== '') setTagQuery('')
+        } else if (event.key === 'Backspace' && tagQuery === '' && selectedTags.length > 0) {
+          removeTag(selectedTags[selectedTags.length - 1])
+        }
+      }
+
+      useEffect(() => {
+        if (!dropOpen) return
+        const node = filterRef.current?.querySelector(`[data-tag-index="${tagIndex}"]`)
+        if (node !== undefined && node !== null && typeof node.scrollIntoView === 'function') {
+          node.scrollIntoView({ block: 'nearest' })
+        }
+      }, [dropOpen, tagIndex])
+
+      useEffect(() => {
+        if (!dropOpen) return undefined
+        const onPointerDown = event => {
+          if (barRef.current !== null && !barRef.current.contains(event.target)) setDropOpen(false)
+        }
+        document.addEventListener('mousedown', onPointerDown)
+        return () => document.removeEventListener('mousedown', onPointerDown)
+      }, [dropOpen])
 
       const openSession = sessionId => {
         try { openSessionById(sessionId) } catch { /* ignore */ }
@@ -1123,62 +1268,148 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'bt-btn', onClick: () => { void exportPack() } }, t('export')),
             h('button', { type: 'button', className: 'bt-btn', onClick: () => commitUi({ importOpen: true }) }, t('import')),
             h('button', { type: 'button', className: 'bt-btn', onClick: () => commitUi({ manager: true, managerQuery: '' }) }, t('manage')))),
-        h('div', { className: 'bt-counts' },
+        h('div', { className: 'bt-counts', 'aria-live': 'polite' },
           tallyChips(counts),
-          h('span', { className: 'bt-count' }, t('total') + ' ', h('b', null, String(all.length)))),
-        facets.length > 0 ? h('div', {
-          className: 'bt-facets', role: 'group', 'aria-label': t('projectFilter'),
-        },
-          h('button', {
-            type: 'button', className: 'bt-filter' + (activeProject === null ? ' is-on' : ''),
-            'aria-pressed': activeProject === null ? 'true' : 'false',
-            onClick: () => setFilterProject(null),
-          }, t('all')),
-          facets.map(facet => h('button', {
-            key: facet.project.key,
-            type: 'button',
-            className: 'bt-filter is-proj' +
-              (facet.project.key === UNASSIGNED ? ' is-unassigned' : '') +
-              (activeProject === facet.project.key ? ' is-on' : ''),
-            'aria-pressed': activeProject === facet.project.key ? 'true' : 'false',
-            title: facet.project.name,
-            onClick: () => setFilterProject(filterProject === facet.project.key ? null : facet.project.key),
-          },
-          projectDot(facet.project),
-          h('span', { className: 'bt-filter-name' }, facet.project.name),
-          h('span', { className: 'bt-filter-count' }, String(facet.count))))) : null,
-        h('div', { className: 'bt-filters' },
-          h('button', {
-            type: 'button', className: 'bt-filter' + (filterTag === null ? ' is-on' : ''),
-            onClick: () => setFilterTag(null),
-          }, t('all')),
-          snap.tags.map(tag => h('button', {
-            key: tag.id, type: 'button',
-            className: 'bt-filter' + (filterTag === tag.id ? ' is-on' : ''),
-            style: filterTag === tag.id ? { borderColor: tag.color, color: tag.color } : undefined,
-            onClick: () => setFilterTag(filterTag === tag.id ? null : tag.id),
-          }, tag.name)),
-          h('label', { className: 'bt-archived' },
-            h('input', { type: 'checkbox', checked: showArchived, onChange: event => setShowArchived(event.target.checked) }),
-            t('showArchived')),
-          h('div', { className: 'bt-viewtoggle', role: 'group', 'aria-label': t('viewLabel') },
-            h('button', {
-              type: 'button',
-              className: 'bt-seg' + (viewPrefs.flat ? '' : ' is-on'),
-              'aria-pressed': viewPrefs.flat ? 'false' : 'true',
-              onClick: () => { if (viewPrefs.flat) toggleFlat() },
-            }, t('viewGrouped')),
-            h('button', {
-              type: 'button',
-              className: 'bt-seg' + (viewPrefs.flat ? ' is-on' : ''),
-              'aria-pressed': viewPrefs.flat ? 'true' : 'false',
-              onClick: () => { if (!viewPrefs.flat) toggleFlat() },
-            }, t('viewFlat')))),
+          h('span', { className: 'bt-count' }, t('total') + ' ', h('b', null, String(rows.length)))),
+        h('div', { className: 'bt-filters', ref: barRef },
+          h('div', { className: 'bt-filter-row' },
+            h('div', {
+              className: 'bt-tagsearch',
+              ref: filterRef,
+              // Tabbing out closes the popup; clicking a bubble or a chip keeps
+              // focus inside because those handlers cancel mousedown.
+              onBlur: event => {
+                const next = event.relatedTarget
+                if (next === null || !event.currentTarget.contains(next)) setDropOpen(false)
+              },
+            },
+              h('span', { className: 'bt-tagsearch-icon' }, h(SearchIcon, { size: 12 })),
+              h('input', {
+                type: 'text',
+                className: 'bt-taginput',
+                role: 'combobox',
+                'aria-expanded': dropOpen ? 'true' : 'false',
+                'aria-controls': 'bt-tag-listbox',
+                'aria-autocomplete': 'list',
+                'aria-label': t('tagSearch'),
+                'aria-activedescendant': dropOpen && matchingTags.length > 0 ? `bt-tag-opt-${tagIndex}` : undefined,
+                placeholder: t('tagSearch'),
+                value: tagQuery,
+                autoComplete: 'off',
+                spellCheck: false,
+                onChange: event => { setTagQuery(event.target.value); setTagCursor(0); setDropOpen(true) },
+                onFocus: () => setDropOpen(true),
+                onKeyDown: onTagKeyDown,
+              }),
+              dropOpen
+                ? h('div', { className: 'bt-tagpop' },
+                matchingTags.length === 0
+                  ? h('div', { className: 'bt-tagpop-empty' },
+                    h('span', null, t('noTagMatch', { name: tagQuery.trim() })),
+                    h('button', {
+                      type: 'button',
+                      className: 'bt-clear',
+                      onMouseDown: event => event.preventDefault(),
+                      onClick: () => setTagQuery(''),
+                    }, t('clearSearch')))
+                  : h('div', {
+                    className: 'bt-tagwall',
+                    id: 'bt-tag-listbox',
+                    role: 'listbox',
+                    'aria-multiselectable': 'true',
+                    'aria-label': t('tags'),
+                  },
+                    matchingTags.map((option, position) => {
+                      const isSelected = selectedTags.includes(option.tag.id)
+                      return h('button', {
+                        key: option.tag.id,
+                        type: 'button',
+                        role: 'option',
+                        tabIndex: -1,
+                        id: `bt-tag-opt-${position}`,
+                        'data-tag-index': position,
+                        'aria-selected': isSelected ? 'true' : 'false',
+                        className: 'bt-tagbubble' +
+                          (isSelected ? ' is-selected' : '') +
+                          (position === tagIndex ? ' is-active' : ''),
+                        style: { '--bt-bubble': option.tag.color },
+                        onMouseDown: event => { event.preventDefault(); toggleTag(option.tag.id) },
+                      },
+                      h('span', { className: 'bt-tagbubble-name' }, option.tag.name),
+                      h('span', { className: 'bt-tagbubble-count' }, String(option.count)),
+                      isSelected ? h(CheckIcon, { size: 9 }) : null)
+                    })),
+                h('div', { className: 'bt-tagpop-hint', 'aria-hidden': 'true' }, t('tagKeys')))
+                : null),
+            h('div', { className: 'bt-selchips', role: 'group', 'aria-label': t('selectedTagsLabel') },
+              selectedTagObjects.map(tag => h('span', {
+                key: tag.id, className: 'bt-selchip', style: { '--bt-chip': tag.color },
+              },
+              h('span', { className: 'bt-selchip-name' }, tag.name),
+              h('button', {
+                type: 'button',
+                className: 'bt-selchip-x',
+                'aria-label': t('removeTag', { name: tag.name }),
+                title: t('removeTag', { name: tag.name }),
+                // Keep focus in the search box so arrows/Esc/Backspace survive a removal.
+                onMouseDown: event => event.preventDefault(),
+                onClick: () => removeTag(tag.id),
+              }, h(CloseIcon, { size: 9 })))))),
+          h('div', { className: 'bt-filter-row is-second' },
+            h('span', { className: 'bt-filter-meta' },
+              selectedTags.length === 0
+                ? t('filterHint')
+                : `${t('selectedTags', { n: selectedTags.length })} · ${t('filteredOf', { n: rows.length, total: all.length })}`),
+            h('div', { className: 'bt-filter-actions' },
+              selectedTags.length > 1
+                ? h('div', { className: 'bt-mode', role: 'group', 'aria-label': t('tagMode') },
+                  h('button', {
+                    type: 'button',
+                    className: 'bt-mode-btn' + (tagMode === TAG_MATCH.all ? ' is-on' : ''),
+                    'aria-pressed': tagMode === TAG_MATCH.all ? 'true' : 'false',
+                    onClick: () => setTagMode(TAG_MATCH.all),
+                  }, t('modeAll')),
+                  h('button', {
+                    type: 'button',
+                    className: 'bt-mode-btn' + (tagMode === TAG_MATCH.any ? ' is-on' : ''),
+                    'aria-pressed': tagMode === TAG_MATCH.any ? 'true' : 'false',
+                    onClick: () => setTagMode(TAG_MATCH.any),
+                  }, t('modeAny')))
+                : null,
+              selectedTags.length > 0
+                ? h('button', { type: 'button', className: 'bt-clear', onClick: clearFilters },
+                  h(CloseIcon, { size: 10 }), t('clearFilter'))
+                : null,
+              h('label', { className: 'bt-archived' },
+                h('input', { type: 'checkbox', checked: showArchived, onChange: event => setShowArchived(event.target.checked) }),
+                t('showArchived')),
+              h('div', { className: 'bt-viewtoggle', role: 'group', 'aria-label': t('viewLabel') },
+                h('button', {
+                  type: 'button',
+                  className: 'bt-seg' + (viewPrefs.flat ? '' : ' is-on'),
+                  'aria-pressed': viewPrefs.flat ? 'false' : 'true',
+                  onClick: () => { if (viewPrefs.flat) toggleFlat() },
+                }, t('viewGrouped')),
+                h('button', {
+                  type: 'button',
+                  className: 'bt-seg' + (viewPrefs.flat ? ' is-on' : ''),
+                  'aria-pressed': viewPrefs.flat ? 'true' : 'false',
+                  onClick: () => { if (!viewPrefs.flat) toggleFlat() },
+                }, t('viewFlat')))))),
         snap.phase === 'error' ? h('div', { className: 'bt-empty' },
           t('loadError'), h('button', { type: 'button', className: 'bt-btn', onClick: () => { void refresh() } }, t('retry'))) : null,
-        visible.length === 0 ? h('div', { className: 'bt-empty' }, t('empty')) : null,
+        rows.length === 0
+          ? h('div', { className: 'bt-empty is-stacked' },
+            selectedTags.length === 0
+              ? t('empty')
+              : h(React.Fragment, null,
+                h('div', { className: 'bt-empty-title' }, t('emptyTitle')),
+                h('div', { className: 'bt-empty-hint' },
+                  tagMode === TAG_MATCH.all && selectedTags.length > 1 ? t('emptyHintAll') : t('emptyHintAny')),
+                h('button', { type: 'button', className: 'bt-btn', onClick: clearFilters }, t('clearFilter'))))
+          : null,
         h('div', { className: 'bt-list' },
-          viewPrefs.flat ? visible.map(row => rowNode(row, true)) : groups.map(groupNode)),
+          viewPrefs.flat ? rows.map(row => rowNode(row, true)) : groups.map(groupNode)),
         report !== null ? h('div', { className: 'bt-toast' },
           t('importReportTitle') + ' · ' + t('importReport', {
             added: report.added.length, skipped: report.skipped.length, conflicts: report.conflicts.length,
@@ -1195,9 +1426,7 @@ window.__ModuleLoader__.load({
       // lose the context they just typed.
       const showSearch = snap.tags.length >= SEARCH_THRESHOLD || initialQuery !== '' || query !== ''
       const needle = showSearch ? query.trim().toLowerCase() : ''
-      const matching = needle === ''
-        ? snap.tags
-        : snap.tags.filter(tag => tag.name.toLowerCase().includes(needle))
+      const matching = searchTagsByName(snap.tags, queryName)
       return h('div', { className: 'bt-modal-back', onMouseDown: event => { if (event.target === event.currentTarget) commitUi({ manager: false }) } },
         h('div', { className: 'bt-modal' },
           h('div', { className: 'bt-modal-head bt-manager-head' },
@@ -1235,7 +1464,7 @@ window.__ModuleLoader__.load({
                 onKeyDown: event => {
                   if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
                   event.preventDefault()
-                  if (event.nativeEvent?.isComposing === true || event.nativeEvent?.keyCode === 229 || event.nativeEvent?.repeat === true) return
+                  if (isComposingKey(event)) return
                   event.currentTarget.blur()
                 },
               }),
@@ -1354,10 +1583,40 @@ window.__ModuleLoader__.load({
 .bt-count.is-pending b{color:#f0a35e}
 .bt-count.is-unread b{color:#4fbf82}
 .bt-count.is-running b{color:#5b8cff}
-.bt-filters{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.bt-filter{height:22px;border-radius:999px;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));background:transparent;color:var(--dsw-alias-text-3,rgba(127,127,127,.95));font:inherit;font-size:11px;padding:0 9px;cursor:pointer}
-.bt-filter.is-on{border-color:#4a5a8a;background:rgba(74,90,138,.18);color:var(--dsw-alias-text-1,inherit)}
-.bt-archived{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-text-3,rgba(127,127,127,.9));margin-left:6px}
+.bt-filters{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;padding:8px 10px;border:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.22));border-radius:8px;background:var(--dsw-alias-bg-2,rgba(127,127,127,.05))}
+.bt-filter-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bt-filter-row.is-second{justify-content:space-between}
+.bt-tagsearch{position:relative;display:flex;align-items:center;gap:6px;flex:0 1 250px;min-width:180px;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:6px;background:var(--dsw-alias-bg-2,rgba(127,127,127,.05))}
+.bt-tagsearch:focus-within{border-color:#5468a8;box-shadow:0 0 0 3px rgba(124,156,255,.14)}
+.bt-tagsearch-icon{display:grid;place-items:center;flex:0 0 auto;color:var(--dsw-alias-text-3,rgba(127,127,127,.95))}
+.bt-taginput{flex:1;min-width:0;height:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;outline:none}
+.bt-taginput::placeholder{color:var(--dsw-alias-text-3,rgba(127,127,127,.9))}
+.bt-tagpop{position:absolute;top:calc(100% + 6px);left:0;width:340px;max-height:272px;overflow:auto;z-index:40;padding:8px;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.42));border-radius:10px;background:var(--dsw-alias-bg-1,#1b1e26);box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.bt-tagpop::-webkit-scrollbar{width:10px}
+.bt-tagpop::-webkit-scrollbar-thumb{background:rgba(127,127,127,.35);border-radius:6px;border:3px solid transparent;background-clip:content-box}
+.bt-tagwall{display:flex;flex-wrap:wrap;gap:6px}
+.bt-tagbubble{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;cursor:pointer;font:inherit;font-size:11.5px;border:1px solid color-mix(in srgb, var(--bt-bubble) 42%, transparent);background:color-mix(in srgb, var(--bt-bubble) 13%, transparent);color:var(--bt-bubble)}
+.bt-tagbubble:hover{background:color-mix(in srgb, var(--bt-bubble) 24%, transparent)}
+.bt-tagbubble.is-selected{background:color-mix(in srgb, var(--bt-bubble) 26%, transparent);border-color:color-mix(in srgb, var(--bt-bubble) 72%, transparent);color:#fff}
+.bt-tagbubble.is-active{outline:2px solid rgba(124,156,255,.9);outline-offset:1px}
+.bt-tagbubble-count{font-size:10px;opacity:.72;font-variant-numeric:tabular-nums}
+.bt-tagpop-empty{padding:8px 6px;font-size:11.5px;color:var(--dsw-alias-text-3,rgba(127,127,127,.95))}
+.bt-tagpop-hint{margin-top:8px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18));font-size:10px;color:var(--dsw-alias-text-3,rgba(127,127,127,.9))}
+.bt-selchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1 1 auto;min-width:0}
+.bt-selchip{display:inline-flex;align-items:center;gap:2px;height:24px;max-width:200px;padding:0 3px 0 8px;border-radius:999px;font-size:11px;font-variant-numeric:tabular-nums;background:color-mix(in srgb, var(--bt-chip) 18%, transparent);border:1px solid color-mix(in srgb, var(--bt-chip) 40%, transparent);color:var(--bt-chip)}
+.bt-selchip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-selchip-x{position:relative;display:grid;place-items:center;width:18px;height:18px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer;flex:0 0 auto}
+.bt-selchip-x::after{content:'';position:absolute;inset:-3px;border-radius:50%}
+.bt-selchip-x:hover{background:color-mix(in srgb, var(--bt-chip) 32%, transparent)}
+.bt-filter-meta{font-size:10.5px;color:var(--dsw-alias-text-3,rgba(127,127,127,.9))}
+.bt-filter-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bt-mode{display:inline-flex;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:999px;overflow:hidden}
+.bt-mode-btn{height:22px;padding:0 9px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(127,127,127,.95));font:inherit;font-size:11px;cursor:pointer}
+.bt-mode-btn.is-on{background:rgba(74,90,138,.26);color:var(--dsw-alias-text-1,inherit)}
+.bt-mode-btn:hover{color:var(--dsw-alias-text-1,inherit)}
+.bt-clear{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-text-3,rgba(127,127,127,.95));font:inherit;font-size:11px;cursor:pointer}
+.bt-clear:hover{background:var(--dsw-alias-bg-3,rgba(127,127,127,.14));color:var(--dsw-alias-text-1,inherit)}
+.bt-archived{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-text-3,rgba(127,127,127,.9))}
 .bt-list{display:flex;flex-direction:column;gap:1px}
 .bt-row{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:7px;cursor:pointer;min-width:0}
 .bt-row:hover{background:var(--dsw-alias-bg-3,rgba(127,127,127,.12))}
@@ -1365,12 +1624,7 @@ window.__ModuleLoader__.load({
 .bt-row-proj{display:inline-flex;align-items:center;gap:5px;flex:0 0 132px;min-width:0;font-size:11px;color:var(--dsw-alias-text-3,rgba(127,127,127,.95))}
 .bt-row-proj-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-proj-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 0 1px rgba(127,127,127,.2)}
-.bt-facets{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
-.bt-facets .bt-filter{display:inline-flex;align-items:center;gap:5px;max-width:180px}
-.bt-filter.is-unassigned{border-style:dashed}
-.bt-filter-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt-filter-count{font-size:10px;opacity:.72;font-variant-numeric:tabular-nums}
-.bt-viewtoggle{display:inline-flex;margin-left:auto;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:999px;overflow:hidden}
+.bt-viewtoggle{display:inline-flex;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:999px;overflow:hidden}
 .bt-seg{height:22px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(127,127,127,.95));font:inherit;font-size:11px;padding:0 10px;cursor:pointer}
 .bt-seg.is-on{background:rgba(74,90,138,.22);color:var(--dsw-alias-text-1,inherit)}
 .bt-seg:hover{color:var(--dsw-alias-text-1,inherit)}
@@ -1391,6 +1645,9 @@ window.__ModuleLoader__.load({
 .bt-dot.is-unread{background:#4fbf82}
 .bt-dot.is-running{background:#5b8cff;box-shadow:0 0 0 3px rgba(91,140,255,.12)}
 .bt-dot.is-done{background:transparent;border:1px solid #4fbf82}
+.bt-empty-title{font-size:12.5px;font-weight:600;color:var(--dsw-alias-text-2,rgba(210,214,222,.95))}
+.bt-empty-hint{font-size:11.5px;margin-top:2px}
+.bt-empty.is-stacked{flex-direction:column;align-items:flex-start;gap:6px;text-align:left}
 .bt-empty{padding:22px 4px;color:var(--dsw-alias-text-3,rgba(127,127,127,.9));font-size:12px;display:flex;gap:8px;align-items:center}
 .bt-toast{pointer-events:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--dsw-alias-bg-1,#1e2129);border:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.3));border-radius:8px;padding:8px 12px;font-size:12px;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:2147483001}
 .bt-modal-back{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:2147483002}
@@ -1524,7 +1781,7 @@ window.__ModuleLoader__.load({
 
     // Pure helpers, exported for test/client-projects.test.js; the loader only
     // reads `inject` and `apply`.
-    const __test = { ancestorWorkspace, baseName, cleanPath, projectColors, seedHash, STATUS, COUNTED }
+    const __test = { ancestorWorkspace, baseName, cleanPath, projectColors, seedHash, tagFilterMatches, STATUS, COUNTED }
 
     return { inject: ['slots', 'locale'], apply, __test }
   },

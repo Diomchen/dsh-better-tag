@@ -28,7 +28,7 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 | 行悬停 | 原生 hover 卡片里显示该会话的全部标签与完成章 |
 | 行悬停 / `…` 菜单 | ✓ 落章、取消章；「标签…」打开选择器（触屏兜底） |
 | 会话标题旁 | 最多 3 枚标签 + `+N`；点芯片或「+ 标签」直接增删 |
-| 侧栏「会话总览」 | 跨全部 workspace：**按项目分组**（组头带「待你 / 已完成」计数、可折叠）、项目筛选、标签筛选、归档开关、平铺/分组切换、点行进入会话 |
+| 侧栏「会话总览」 | 跨全部 workspace：**按项目分组**（组头带计数、可折叠）、**标签多选 + 搜索**、全部包含/任一、归档开关、平铺/分组切换、点行进入会话 |
 | 标签选择器 | 搜索/新建合一、勾选/取消、每行色点就地改色、管理标签、**临时标签**（不入标签库，随会话持久化） |
 | 管理标签 | 标签多时搜索、改名、色点改色、删除（级联移除所有引用） |
 | 标签包 | 导出 JSON 分享；导入按名字合并，冲突保留本地并报告 |
@@ -61,9 +61,11 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 
 跨全部 workspace，**默认按项目分组**：每个项目一个可折叠的组头，带会话数、待你、已完成计数；组间按「有活要你处理」优先排序，组内仍按状态排。项目对不上任何 workspace 的会话收进「未挂靠」组，并显示目录末段，不会被丢掉。worktree 与子目录算进它所属的项目。
 
-顶部一行项目药丸带计数，点一下就只看这个项目；标签筛选照旧。右上角是导出标签包、导入标签包和管理标签。偏好「平铺」时改回单行清单，并在每一行显示项目色点 + 名字；分组/平铺的选择会记住。
+筛选只做标签，而且是**多选 + 搜索**：点搜索框弹出全部标签（气泡平铺，一屏看得到十几个），输入即筛，回车切换选中；选中项排成彩色芯片，各自带一个 ×。选两个以上时出现「全部包含 / 任一」切换。顶部计数、组头计数、组内条数都跟着筛选重算；筛空时给的是出口而不是白板。偏好「平铺」时改回单行清单，每行显示项目色点 + 名字；分组/平铺的选择会记住。
 
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview.png" alt="会话总览：按项目分组的清单，组头带计数，未挂靠组显示目录末段" width="1000">
+
+<img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-filter.png" alt="会话总览：两个标签选中后的筛选条、全部包含/任一 切换与筛出的会话" width="1000">
 
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-flat.png" alt="会话总览的平铺模式：每行显示项目色点与名字" width="1000">
 
@@ -108,7 +110,7 @@ dsh plugin --profile web add github:Diomchen/dsh-better-tag
 
 1. **贴标签**：悬停会话行，点「…」→「标签…」；或打开会话，点标题旁的「+ 标签」。顶部输入框既能搜索也能新建；每行色点直接改色，新建标签会自动分到一个不挤的颜色。
 2. **落完成章**：悬停会话行点 ✓，或「…」菜单里选「落完成章」。它会一直留着，直到你发下一条消息或手动取消。
-3. **找回来**：点侧栏的「会话总览」，按项目分组看「我这个项目还有多少活」；组头与顶部计数给「待你 / AI 已交回 / 进行中 / 已完成」，点项目或标签筛选收窄，勾「显示归档」把归档会话也拉出来。
+3. **找回来**：点侧栏的「会话总览」，按项目分组看「我这个项目还有多少活」；组头与顶部计数给「待你 / AI 已交回 / 进行中 / 已完成」，在标签框里多选收窄，勾「显示归档」把归档会话也拉出来。
 4. **分享一套标签**：总览 →「导出标签包」；别人「导入标签包」后按名字合并，同名不同色会保留本地颜色并报告冲突。
 5. **随手记**：选择器里可以打**临时标签**——不入标签库、跟着这条会话存；常用的话点「固定」收进标签库。
 
@@ -155,7 +157,7 @@ npm pack --dry-run   # 看会发出去的包内容
 
 - Tags in the sidebar row (before the timestamp), in the native hover card, and beside the session title.
 - A done stamp that survives restarts and clears itself when you send the next message.
-- A cross-workspace **session overview** grouped by project: collapsible project headers with status tallies, project pills that filter the list, tag filters, an archive toggle, and a flat view with a project dot per row. Sessions in a worktree or subdirectory count towards the project that contains them; sessions outside every workspace collect in an *Unassigned* group. Your grouped/flat choice and collapsed groups are remembered.
+- A cross-workspace **session overview** grouped by project: collapsible project headers with status tallies, a **multi-select tag filter with search** (pick several tags, switch between all-of and any-of), an archive toggle, and a flat view with a project dot per row. Sessions in a worktree or subdirectory count towards the project that contains them; sessions outside every workspace collect in an *Unassigned* group. Your grouped/flat choice and collapsed groups are remembered.
 - Temporary per-session tags, named tag packs (JSON export/import), and tag management with cascade delete.
 
 Install with `dsh plugin --profile web add dsh-better-tag` (or from **Settings → Plugins** in DSH Desktop), then restart `dsh web`. Data stays on this machine in `~/.dsh/storages/better-tag/state.json`; the plugin makes no network requests and never writes session logs. Tested on DSH 0.2.2-rc.3, Node.js >= 22, MIT licensed.
