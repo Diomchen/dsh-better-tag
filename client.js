@@ -72,6 +72,12 @@ window.__ModuleLoader__.load({
         peakLabel: '峰 ',
         totalLabel: '合计 ',
         unitTurns: '轮',
+        heatModes: '热力图视角',
+        heatModeHour: '周 × 小时',
+        heatModeDay: '日历',
+        heatHintHour: '每个格子是一小时；悬停或聚焦读取数值',
+        heatCalendarHint: '近一年 {active} 天有活动；悬停或聚焦读取单日',
+        weekdayTotal: '合计',
         activityBusiestSuffix: ' 个事件',
         unitTools: '次',
         activityCacheHint: '缓存读 {value}',
@@ -93,8 +99,8 @@ window.__ModuleLoader__.load({
         activityKpiHit: '缓存命中率',
         activityKpiTurns: '轮次',
         activityKpiDays: '有活动的天数',
-        activityHeatmap: '周 × 小时（累计）',
-        activityHeatmapHint: '颜色越深事件越多；键盘可逐格聚焦',
+        activityHeatmap: '活跃热力图',
+        activityHeatmapHint: '颜色越深事件越多；每格可悬停或键盘聚焦读取数值',
         activityBusiestHead: '最忙：{day} {hour} 点 · ',
         activityDaily: '每日活跃',
         activityDailyHint: '轮次实线、工具调用虚线；两段各自按峰值等比',
@@ -218,6 +224,12 @@ window.__ModuleLoader__.load({
         peakLabel: 'peak ',
         totalLabel: 'total ',
         unitTurns: 'turns',
+        heatModes: 'Heatmap view',
+        heatModeHour: 'Weekday × hour',
+        heatModeDay: 'Calendar',
+        heatHintHour: 'One cell per hour; hover or focus for the value',
+        heatCalendarHint: '{active} active days in the last year; hover or focus a day',
+        weekdayTotal: 'Total',
         activityBusiestSuffix: ' events',
         unitTools: 'calls',
         activityCacheHint: 'Cache read {value}',
@@ -239,8 +251,8 @@ window.__ModuleLoader__.load({
         activityKpiHit: 'Cache hit rate',
         activityKpiTurns: 'Turns',
         activityKpiDays: 'Active days',
-        activityHeatmap: 'Weekday × hour (all time)',
-        activityHeatmapHint: 'Darker means more events; every cell is focusable',
+        activityHeatmap: 'Activity heatmap',
+        activityHeatmapHint: 'Darker means more events; hover or focus any cell for its value',
         activityBusiestHead: 'Busiest: {day} {hour}:00 · ',
         activityDaily: 'Daily activity',
         activityDailyHint: 'Turns solid, tool calls dashed; each panel scales to its own peak',
@@ -1181,10 +1193,33 @@ window.__ModuleLoader__.load({
       return out
     }
 
+    /** Measure an element's width and keep it current across window resizes. */
+    function useMeasuredWidth (ref) {
+      const [width, setWidth] = useState(0)
+      useEffect(() => {
+        const node = ref.current
+        if (node === null) return undefined
+        const update = () => {
+          const next = Math.round(node.getBoundingClientRect().width)
+          setWidth(current => Math.abs(current - next) > 2 ? next : current)
+        }
+        update()
+        if (typeof ResizeObserver === 'undefined') return undefined
+        const observer = new ResizeObserver(update)
+        observer.observe(node)
+        return () => observer.disconnect()
+      }, [ref])
+      return width
+    }
+
     /** One mini trend panel; `field` picks the series out of the window. */
-    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 84 }) {
+    function MiniTrend ({ series, field, color, dash = false, label }) {
       const [activeIndex, setActiveIndex] = useState(null)
-      const plotRef = useRef(null)
+      const wrapRef = useRef(null)
+      const svgRef = useRef(null)
+      const measured = useMeasuredWidth(wrapRef)
+      const width = measured > 80 ? measured : 420
+      const height = Math.round(Math.min(150, Math.max(84, width * 0.17)))
       // The plot geometry only changes with the data, never with the cursor.
       const geom = useMemo(() => {
         const values = series.map(entry => entry[field] ?? 0)
@@ -1207,7 +1242,7 @@ window.__ModuleLoader__.load({
       // wider than its viewBox (width:100% + preserveAspectRatio), so using the
       // element box made the cursor drift away from the mouse.
       const indexAt = clientX => {
-        const svg = plotRef.current
+        const svg = svgRef.current
         if (svg === null) return 0
         const matrix = svg.getScreenCTM()
         if (matrix === null) return 0
@@ -1244,6 +1279,7 @@ window.__ModuleLoader__.load({
             h('span', null, t('totalLabel'), h('b', null, shortCount(total))))),
         h('div', {
           className: 'bt-act-plot',
+          ref: wrapRef,
           tabIndex: 0,
           role: 'img',
           'aria-label': `${label}: ${total} total, peak ${max}. Use arrow keys to read each day.`,
@@ -1258,7 +1294,7 @@ window.__ModuleLoader__.load({
           onPointerLeave: () => setActiveIndex(null),
         },
         h('svg', {
-          ref: plotRef,
+          ref: svgRef,
           viewBox: `0 0 ${width} ${height}`, width: '100%', height, 'aria-hidden': true,
         },
         h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 22, y2: height - 22 }),
@@ -1299,14 +1335,18 @@ window.__ModuleLoader__.load({
     }
 
     /** 7 × 24 grid; every cell answers a keyboard focus with its own value. */
-    function HeatGrid ({ hours }) {
+    /** Blue ramp shared by both heatmaps; `step` is 0…1. */
+    function heatColor (step) {
+      return step === 0 ? undefined : `rgba(124,156,255,${(0.10 + step * 0.85).toFixed(2)})`
+    }
+
+    /** Weekday × hour grid, with the weekday totals beside it so a wide card is not half empty. */
+    function HourGrid ({ hours }) {
       const [active, setActive] = useState(null)
       const names = String(translate('activityWeekdays') ?? '').split(',')
       const max = Math.max(1, ...hours.flat())
-      const peak = { day: 0, hour: 0, value: 0 }
-      hours.forEach((row, day) => row.forEach((value, hour) => {
-        if (value > peak.value) { peak.day = day; peak.hour = hour; peak.value = value }
-      }))
+      const totals = hours.map(row => row.reduce((sum, value) => sum + value, 0))
+      const totalMax = Math.max(1, ...totals)
       const cells = []
       let activeCells = 0
       cells.push(h('span', { key: 'corner' }))
@@ -1317,14 +1357,14 @@ window.__ModuleLoader__.load({
         cells.push(h('span', { key: `d${day}`, className: 'bt-act-hm-day' }, names[day]))
         row.forEach((value, hour) => {
           if (value > 0) activeCells += 1
-          const alpha = value === 0 ? 0 : 0.10 + (Math.log1p(value) / Math.log1p(max)) * 0.85
+          const step = value === 0 ? 0 : Math.log1p(value) / Math.log1p(max)
           cells.push(h('span', {
             key: `c${day}-${hour}`,
             className: 'bt-act-hm-cell' + (value === 0 ? '' : ' is-on'),
-            style: { background: value === 0 ? undefined : `rgba(124,156,255,${alpha.toFixed(2)})` },
+            style: { background: heatColor(step) },
             tabIndex: 0,
             role: 'img',
-            'aria-label': `${t('activityHeatmap')} ${names[day]} ${hour}:00 · ${value}`,
+            'aria-label': `${names[day]} ${hour}:00 · ${value}`,
             onMouseEnter: () => setActive({ day, hour, value }),
             onMouseLeave: () => setActive(null),
             onFocus: () => setActive({ day, hour, value }),
@@ -1332,8 +1372,28 @@ window.__ModuleLoader__.load({
           }))
         })
       })
-      return h('div', null,
-        h('div', { className: 'bt-act-heat' }, cells),
+      return h(React.Fragment, null,
+        h('div', { className: 'bt-act-heat-body' },
+          h('div', { className: 'bt-act-heat' }, cells),
+          h('div', { className: 'bt-act-weekdays' },
+            h('div', { className: 'bt-act-weekdays-head' }, t('weekdayTotal')),
+            totals.map((value, day) => h('div', {
+              key: `w${day}`,
+              className: 'bt-act-weekday' + (active !== null && active.day === day ? ' is-live' : ''),
+            },
+            h('span', null, names[day]),
+            h('i', { style: { width: `${Math.max(2, value / totalMax * 100)}%` } }),
+            h('b', null, shortCount(value)))))),
+        h('div', { className: 'bt-act-heat-foot' },
+          h('span', { className: 'bt-act-callout' + (active === null ? '' : ' is-live') },
+            active === null
+              ? h(React.Fragment, null, t('heatHintHour'))
+              : h(React.Fragment, null,
+                `${names[active.day]} ${active.hour}:00–${active.hour + 1}:00 · `,
+                h('b', null, String(active.value)))),
+          h('span', { className: 'bt-act-scale' }, '0',
+            [0, 0.25, 0.5, 0.75, 1].map(step => h('i', { key: step, style: { background: heatColor(step) ?? '#232833' } })),
+            shortCount(max))),
         h('details', { className: 'bt-act-details' },
           h('summary', null, t('activityHeatTable', { n: activeCells })),
           h('div', { className: 'bt-act-fallback' },
@@ -1341,23 +1401,101 @@ window.__ModuleLoader__.load({
               h('tbody', null, hours.flatMap((row, day) => row.map((value, hour) => value === 0 ? null : h('tr', { key: `f${day}-${hour}` },
                 h('td', null, names[day]),
                 h('td', null, `${hour}:00`),
-                h('td', null, String(value))))))))),
+                h('td', null, String(value))))))))))
+    }
+
+    /**
+     * One cell per day for the last year, GitHub-style. Cells size themselves to
+     * the card so the grid fills a wide window instead of huddling in a corner.
+     */
+    function DayCalendar ({ series }) {
+      const [active, setActive] = useState(null)
+      const wrapRef = useRef(null)
+      const measured = useMeasuredWidth(wrapRef)
+      const geo = useMemo(() => {
+        const byDate = new Map((series ?? []).map(entry => [entry.date, entry.turns + entry.tools]))
+        const today = new Date()
+        today.setHours(0, 0, 0, 0)
+        const days = []
+        for (let index = 363; index >= 0; index -= 1) {
+          const date = new Date(today.getTime() - index * ACTIVITY_DAY)
+          const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+          days.push({ key, weekday: date.getDay(), month: date.getMonth(), value: byDate.get(key) ?? 0 })
+        }
+        // pad the first week so every column starts on Sunday
+        const lead = new Array(days[0].weekday).fill(null)
+        const cells = [...lead, ...days]
+        const weeks = Math.ceil(cells.length / 7)
+        const max = Math.max(1, ...days.map(day => day.value))
+        const monthLabels = []
+        let lastMonth = -1
+        for (let week = 0; week < weeks; week += 1) {
+          const first = cells.slice(week * 7, week * 7 + 7).find(Boolean)
+          if (first !== undefined && first.month !== lastMonth) {
+            lastMonth = first.month
+            monthLabels.push({ week, label: `${first.month + 1} 月` })
+          }
+        }
+        return { cells, weeks, max, monthLabels, first: days[0].key, last: days[days.length - 1].key }
+      }, [series])
+      const { cells, weeks, max, monthLabels, first, last } = geo
+      const gap = 2
+      const cell = Math.min(26, Math.max(11, Math.floor(((measured || 900) - 26) / weeks) - gap))
+      const names = String(translate('activityWeekdays') ?? '').split(',')
+      const activeDays = cells.filter(cell => cell !== null && cell.value > 0).length
+      return h('div', { className: 'bt-act-cal' },
+        h('div', { className: 'bt-act-cal-months', style: { paddingLeft: 26 } },
+          monthLabels.map(entry => h('span', {
+            key: entry.week,
+            style: { left: `${(entry.week / weeks) * 100}%` },
+          }, entry.label))),
+        h('div', { className: 'bt-act-cal-body', ref: wrapRef },
+          h('div', {
+            className: 'bt-act-cal-days',
+            style: { gridTemplateRows: `repeat(7, ${cell}px)`, gap: `${gap}px` },
+          },
+          names.map((name, index) => h('span', { key: `n${index}` }, name))),
+          h('div', {
+            className: 'bt-act-cal-grid',
+            style: { gridAutoColumns: `${cell}px`, gridTemplateRows: `repeat(7, ${cell}px)`, gap: `${gap}px` },
+          },
+          cells.map((day, index) => day === null
+            ? h('span', { key: `x${index}`, className: 'bt-act-cal-cell is-blank' })
+            : h('span', {
+              key: day.key,
+              className: 'bt-act-cal-cell',
+              style: { background: heatColor(day.value === 0 ? 0 : Math.log1p(day.value) / Math.log1p(max)), width: cell, height: cell },
+              tabIndex: 0,
+              role: 'img',
+              'aria-label': `${day.key} · ${day.value}`,
+              onMouseEnter: () => setActive(day),
+              onMouseLeave: () => setActive(null),
+              onFocus: () => setActive(day),
+              onBlur: () => setActive(null),
+            })))),
         h('div', { className: 'bt-act-heat-foot' },
           h('span', { className: 'bt-act-callout' + (active === null ? '' : ' is-live') },
             active === null
-              ? h(React.Fragment, null,
-                t('activityBusiestHead', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}` }),
-                h('b', null, String(peak.value)),
-                t('activityBusiestSuffix'))
-              : h(React.Fragment, null,
-                `${t('activityWeekday', { day: names[active.day] ?? '' })} ${active.hour}:00–${active.hour + 1}:00 · `,
-                h('b', null, String(active.value)))),
+              ? h(React.Fragment, null, t('heatCalendarHint', { active: activeDays }))
+              : h(React.Fragment, null, `${active.key} · `, h('b', null, String(active.value)))),
           h('span', { className: 'bt-act-scale' }, '0',
-            [0, 0.25, 0.5, 0.75, 1].map(step => h('i', {
-              key: step,
-              style: { background: step === 0 ? '#232833' : `rgba(124,156,255,${(0.10 + step * 0.85).toFixed(2)})` },
-            })),
+            [0, 0.25, 0.5, 0.75, 1].map(step => h('i', { key: step, style: { background: heatColor(step) ?? '#232833' } })),
             shortCount(max))))
+    }
+
+    /** Card body: rhythm by weekday-hour, or rhythm by day. */
+    function HeatMap ({ hours, series }) {
+      const [mode, setMode] = useState('hour')
+      return h('div', null,
+        h('div', { className: 'bt-act-modes', role: 'group', 'aria-label': t('heatModes') },
+          [['hour', 'heatModeHour'], ['day', 'heatModeDay']].map(([key, label]) => h('button', {
+            key,
+            type: 'button',
+            className: 'bt-act-mode-btn' + (mode === key ? ' is-on' : ''),
+            'aria-pressed': mode === key ? 'true' : 'false',
+            onClick: () => setMode(key),
+          }, t(label)))),
+        mode === 'hour' ? h(HourGrid, { hours }) : h(DayCalendar, { series }))
     }
 
     /** Tiny per-project trend; decorative, so it stays out of the a11y tree. */
@@ -1570,7 +1708,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'bt-act-card-head' },
               h('h4', null, t('activityHeatmap')),
               h(HelpTip, { text: t('activityHeatmapHint') })),
-            h(HeatGrid, { hours: data.hours ?? [] })),
+            h(HeatMap, { hours: data.hours ?? [], series: data.series ?? [] })),
           h('div', { className: 'bt-act-card' },
             h('div', { className: 'bt-act-card-head' },
               h('h4', null, t('activityDaily')),
@@ -2380,7 +2518,7 @@ window.__ModuleLoader__.load({
 .bt-tab{height:30px;padding:0 14px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));font:inherit;font-size:12.5px;cursor:pointer;border-bottom:2px solid transparent;border-radius:6px 6px 0 0}
 .bt-tab:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
 .bt-tab.is-on{color:var(--dsw-alias-text-1,inherit);border-bottom-color:#7c9cff;font-weight:600}
-.bt-act{display:flex;flex-direction:column;gap:14px;padding-top:12px}
+.bt-act{display:flex;flex-direction:column;gap:14px;padding-top:12px;max-width:1400px;margin:0 auto}
 .bt-act-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .bt-act-windows{display:inline-flex;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:999px;overflow:hidden}
 .bt-act-window{height:26px;padding:0 12px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));font:inherit;font-size:11.5px;cursor:pointer}
@@ -2421,13 +2559,40 @@ window.__ModuleLoader__.load({
 .bt-act-axis{font-size:8.5px;fill:var(--dsw-alias-text-3,rgba(255,255,255,.55))}
 .bt-act-axis-line{stroke:var(--dsw-alias-border-1,rgba(127,127,127,.25));stroke-width:1}
 .bt-act-axis-row{display:flex;justify-content:space-between;font-size:8.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.55));padding:0 22px;margin-top:-2px}
-.bt-act-heat{display:grid;grid-template-columns:26px repeat(24,minmax(0,1fr));gap:2px;align-items:center;max-width:640px}
+/* heatmap card: two view modes, and a layout that uses the whole card */
+.bt-act-modes{display:inline-flex;gap:2px;margin-bottom:8px;padding:2px;border-radius:999px;background:rgba(127,127,127,.10)}
+.bt-act-mode-btn{height:22px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));font:inherit;font-size:10.5px;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.bt-act-mode-btn:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.8))}
+.bt-act-mode-btn.is-on{background:rgba(94,114,170,.34);color:var(--dsw-alias-text-1,inherit)}
+.bt-act-heat-body{display:grid;grid-template-columns:minmax(0,1fr) 176px;gap:18px;align-items:start}
+.bt-act-weekdays{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6))}
+.bt-act-weekdays-head{font-size:9.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.45));margin-bottom:2px}
+.bt-act-weekday{display:flex;align-items:center;gap:6px;height:18px;border-radius:3px;padding:0 2px}
+.bt-act-weekday.is-live{background:rgba(124,156,255,.14)}
+.bt-act-weekday span{width:12px;flex:0 0 12px}
+.bt-act-weekday i{display:block;height:6px;border-radius:3px;background:#7c9cff;opacity:.8;min-width:2px}
+.bt-act-weekday b{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dsw-alias-text-2,rgba(255,255,255,.8))}
+.bt-act-cal{position:relative}
+.bt-act-cal-months{position:relative;height:12px;font-size:9px;color:var(--dsw-alias-text-3,rgba(255,255,255,.5))}
+.bt-act-cal-months span{position:absolute;top:0;white-space:nowrap}
+.bt-act-cal-body{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;align-items:start}
+.bt-act-cal-days{display:grid;font-size:9px;line-height:1;color:var(--dsw-alias-text-3,rgba(255,255,255,.5))}
+.bt-act-cal-days span{display:flex;align-items:center;height:100%}
+.bt-act-cal-grid{display:grid;grid-auto-flow:column;justify-content:start}
+.bt-act-cal-cell{border-radius:2px;background:rgba(127,127,127,.14);display:block}
+.bt-act-cal-cell:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px}
+.bt-act-cal-cell:hover{outline:1px solid rgba(255,255,255,.5);outline-offset:1px}
+.bt-act-cal-cell.is-blank{background:transparent}
+@media (max-width:820px){
+  .bt-act-heat-body{grid-template-columns:minmax(0,1fr)}
+}
+.bt-act-heat{display:grid;grid-template-columns:26px repeat(24,minmax(0,1fr));gap:2px;align-items:center}
 .bt-act-hm-day{font-size:9px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));text-align:right;padding-right:4px}
 .bt-act-hm-hour{font-size:8.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.5));text-align:center}
 .bt-act-hm-cell{height:18px;border-radius:2px;background:rgba(127,127,127,.14)}
 .bt-act-hm-cell.is-on{cursor:default}
 .bt-act-hm-cell:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px}
-.bt-act-heat-foot{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));flex-wrap:wrap}
+.bt-act-heat-foot{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));flex-wrap:wrap}
 .bt-act-scale{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
 .bt-act-scale i{display:inline-block;width:11px;height:9px;border-radius:2px}
 .bt-act-split{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:10px;align-items:start}
