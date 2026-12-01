@@ -235,7 +235,15 @@ export function createActivity ({ dir, projections = [], persistence = undefined
       }
       progress = { done: 0, total: snapshots.length }
 
+      let sinceYield = 0
       for (const snapshot of snapshots) {
+        // Yield every few sessions so a background scan never starves the web
+        // server (or the rest of the app) for seconds at a time.
+        sinceYield += 1
+        if (sinceYield >= 2) {
+          sinceYield = 0
+          await new Promise(resolve => setImmediate(resolve))
+        }
         const header = snapshot?.header ?? {}
         const id = String(header.id ?? '')
         if (id === '') continue
