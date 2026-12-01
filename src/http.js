@@ -56,12 +56,14 @@ function send (res, status, json) {
  * @param {{ webServer: { register: Function }, store: object, log?: object, path?: string }} options - dependencies.
  * @returns a disposer.
  */
-export function registerLocalApi ({ webServer, store, log = console, path: base = '/dsh-better-tag/v1' } = {}) {
+export function registerLocalApi ({ webServer, store, activity = null, log = console, path: base = '/dsh-better-tag/v1' } = {}) {
   if (webServer?.register === undefined) throw new Error('webServer is unavailable')
   if (active !== null && active.webServer === webServer && active.path === base) {
     active.store = store
+    active.activity = activity
     return () => {
       if (active !== null && active.store === store) active.store = null
+      if (active !== null && active.activity === activity) active.activity = null
     }
   }
 
@@ -114,6 +116,22 @@ export function registerLocalApi ({ webServer, store, log = console, path: base 
           const body = await readJson(req)
           const state = await live.deleteTag({ id: body.id })
           return send(res, 200, { ok: true, ...state })
+        }
+        if (req.method === 'GET' && route === '/activity') {
+          const viewer = active?.activity ?? activity
+          if (viewer === null || viewer === undefined) return send(res, 503, { ok: false, error: 'activity-unavailable' })
+          // Answer immediately from the cache and let the scan run in the
+          // background: the panel shows cost right away and polls for the rest.
+          viewer.ensure()
+          const days = Number(url.searchParams.get('days'))
+          const snapshot = await viewer.snapshot(Number.isFinite(days) && days > 0 ? Math.min(days, 400) : 180)
+          return send(res, 200, { ok: true, ...snapshot })
+        }
+        if (req.method === 'POST' && route === '/activity/refresh') {
+          const viewer = active?.activity ?? activity
+          if (viewer === null || viewer === undefined) return send(res, 503, { ok: false, error: 'activity-unavailable' })
+          viewer.refresh()
+          return send(res, 200, { ok: true, scanning: true })
         }
         if (req.method === 'POST' && route === '/import') {
           const body = await readJson(req)

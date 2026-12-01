@@ -59,6 +59,50 @@ window.__ModuleLoader__.load({
         emptyTitle: '没有命中这些标签的会话',
         emptyHintAll: '切到「任一」可以放宽条件，或清除筛选重新开始。',
         emptyHintAny: '换一个标签，或清除筛选重新开始。',
+        tabSessions: '会话',
+        tabActivity: '活动',
+        sectionRhythm: '节律',
+        sectionRhythmHint: '什么时候在干',
+        sectionSpend: '投入',
+        sectionSpendHint: '钱和活落在哪个项目',
+        sectionHealth: '健康',
+        sectionHealthHint: '什么在拖',
+        activityKpiSpend: '累计花费',
+        activityKpiHit: '缓存命中率',
+        activityKpiTurns: '轮次',
+        activityKpiDays: '有活动的天数',
+        activityHeatmap: '周 × 小时（累计）',
+        activityHeatmapHint: '颜色越深事件越多；键盘可逐格聚焦',
+        activityBusiest: '最忙：{day} {hour} 点（{count} 个事件）',
+        activityDaily: '每日活跃',
+        activityDailyHint: '轮次实线、工具调用虚线；两段各自按峰值等比',
+        activityTurns: '轮次',
+        activityTools: '工具调用',
+        activityProjects: '项目',
+        activitySessions: '会话',
+        activityShare: '占比',
+        activitySpend: '花费',
+        activityIdle: '闲置',
+        activityIdleUnit: '{n} 条',
+        activityRest: '前 10 个项目 · 其余 {n} 个共 {sessions} 条会话 / {tokens} token',
+        activityCost: '成本结构',
+        activityDist: '会话花费分布',
+        activityDistHint: '长尾很重：少数会话吃掉大部分预算',
+        activityStatus: '当前状态',
+        activityZombie: '该回头看的会话',
+        activityZombieHint: '闲置 ≥ 3 天且有花费，按「花费 × 闲置天数」排序',
+        activityScanning: '正在统计会话日志…',
+        activityScanningHint: '首次统计要扫一遍会话日志，约 5–8 秒；成本与分布已经可以看',
+        activityProgress: '已统计 {done} / {total} 个会话',
+        activityNoPersistence: '读不到会话日志，只能看成本',
+        activityEmpty: '这个窗口没有活动',
+        activityEmptyHint: '换成「近 30 天」或「全部」再看，或者等下一轮工作开始。',
+        activityStale: '数据截至 {time}',
+        activityRefresh: '重新统计',
+        window7: '近 7 天',
+        window30: '近 30 天',
+        window90: '近 90 天',
+        windowAll: '全部',
         viewGrouped: '按项目',
         viewFlat: '平铺',
         unassigned: '未挂靠',
@@ -139,6 +183,50 @@ window.__ModuleLoader__.load({
         emptyTitle: 'No session matches these tags',
         emptyHintAll: 'Switch to any-of to loosen it, or clear the filter.',
         emptyHintAny: 'Try another tag, or clear the filter.',
+        tabSessions: 'Sessions',
+        tabActivity: 'Activity',
+        sectionRhythm: 'Rhythm',
+        sectionRhythmHint: 'When the work happens',
+        sectionSpend: 'Spend',
+        sectionSpendHint: 'Which project eats it',
+        sectionHealth: 'Health',
+        sectionHealthHint: 'What is stuck',
+        activityKpiSpend: 'Total spend',
+        activityKpiHit: 'Cache hit rate',
+        activityKpiTurns: 'Turns',
+        activityKpiDays: 'Active days',
+        activityHeatmap: 'Weekday × hour (all time)',
+        activityHeatmapHint: 'Darker means more events; every cell is focusable',
+        activityBusiest: 'Busiest: {day} {hour}:00 ({count} events)',
+        activityDaily: 'Daily activity',
+        activityDailyHint: 'Turns solid, tool calls dashed; each panel scales to its own peak',
+        activityTurns: 'Turns',
+        activityTools: 'Tool calls',
+        activityProjects: 'Project',
+        activitySessions: 'Sessions',
+        activityShare: 'Share',
+        activitySpend: 'Spend',
+        activityIdle: 'Idle',
+        activityIdleUnit: '{n}',
+        activityRest: 'Top 10 · {n} more with {sessions} sessions / {tokens} tokens',
+        activityCost: 'Cost structure',
+        activityDist: 'Session spend',
+        activityDistHint: 'Heavy tail: a few sessions eat most of the budget',
+        activityStatus: 'Current status',
+        activityZombie: 'Worth a second look',
+        activityZombieHint: 'Idle ≥ 3 days with spend, ranked by spend × idle days',
+        activityScanning: 'Scanning session logs…',
+        activityScanningHint: 'The first pass reads every log (5–8s); cost and distribution are already live',
+        activityProgress: '{done} / {total} sessions scanned',
+        activityNoPersistence: 'Session logs are unavailable, so only cost is shown',
+        activityEmpty: 'No activity in this window',
+        activityEmptyHint: 'Try 30 days or all time, or wait for the next run of work.',
+        activityStale: 'Data as of {time}',
+        activityRefresh: 'Rescan',
+        window7: '7 days',
+        window30: '30 days',
+        window90: '90 days',
+        windowAll: 'All',
         viewGrouped: 'By project',
         viewFlat: 'Flat',
         unassigned: 'Unassigned',
@@ -993,6 +1081,346 @@ window.__ModuleLoader__.load({
       return trimmed === '' ? items : items.filter(item => nameOf(item).toLowerCase().includes(trimmed))
     }
 
+
+    /* ------------------------------------------------------------------ */
+    /* activity tab                                                        */
+    /* ------------------------------------------------------------------ */
+
+    const ACTIVITY_DAY = 86400000
+    const ACTIVITY_PALETTE = ['#7c9cff', '#f0a35e', '#67c98a', '#c084fc', '#5ec8d8', '#6ea8fe', '#f07a7a', '#9aa0ad', '#b58cff', '#e0a3ff']
+    const WINDOWS = [7, 30, 90, 3650]
+
+    function shortCount (value) {
+      if (!Number.isFinite(value) || value === 0) return '0'
+      if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B'
+      if (value >= 1e6) return (value / 1e6).toFixed(1) + 'M'
+      if (value >= 1e3) return (value / 1e3).toFixed(1) + 'k'
+      return String(Math.round(value))
+    }
+
+    function windowedSeries (series, days) {
+      const cutoff = Date.now() - days * ACTIVITY_DAY
+      const out = []
+      for (let index = days - 1; index >= 0; index -= 1) {
+        const date = new Date(Date.now() - index * ACTIVITY_DAY)
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+        out.push({ date: key, turns: 0, tools: 0 })
+      }
+      const byDate = new Map(out.map(entry => [entry.date, entry]))
+      for (const entry of series ?? []) {
+        const target = byDate.get(entry.date)
+        if (target !== undefined && Date.parse(`${entry.date}T00:00:00`) >= cutoff) {
+          target.turns = entry.turns
+          target.tools = entry.tools
+        }
+      }
+      return out
+    }
+
+    /** One mini trend panel; `field` picks the series out of the window. */
+    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 72 }) {
+      const values = series.map(entry => entry[field] ?? 0)
+      const max = Math.max(1, ...values)
+      const total = values.reduce((sum, value) => sum + value, 0)
+      const pad = 22
+      const x = index => pad + (index * (width - pad * 2) / Math.max(1, values.length - 1))
+      const y = value => height - 14 - (value / max) * (height - 28)
+      const points = values.map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ')
+      const area = `${points} L${x(values.length - 1).toFixed(1)},${height - 14} L${pad},${height - 14} Z`
+      const stride = Math.max(1, Math.ceil(series.length / 5))
+      const ticks = series.map((entry, index) => index % stride === 0
+        ? h('span', { key: `t${index}` }, entry.date.slice(5))
+        : null)
+      return h('div', { className: 'bt-act-panel' },
+        h('div', { className: 'bt-act-panel-head' },
+          h('span', { style: { color } }, label),
+          h('span', { className: 'bt-act-panel-meta' }, `峰 ${shortCount(max)} · 合计 ${shortCount(total)}`)),
+        h('svg', {
+          viewBox: `0 0 ${width} ${height}`, width: '100%', height, role: 'img',
+          'aria-label': `${label}: ${total} in this window, peak ${max}`,
+        },
+        h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 14, y2: height - 14 }),
+        dash ? null : h('path', { d: area, fill: color, fillOpacity: 0.14 }),
+        h('path', {
+          d: points, fill: 'none', stroke: color, strokeWidth: 1.7, strokeLinejoin: 'round',
+          strokeDasharray: dash ? '4 3' : undefined,
+        })),
+        h('div', { className: 'bt-act-axis-row' }, ticks))
+    }
+
+    /** 7 × 24 grid; every cell answers a keyboard focus with its own value. */
+    function HeatGrid ({ hours }) {
+      const names = ['日', '一', '二', '三', '四', '五', '六']
+      const max = Math.max(1, ...hours.flat())
+      const peak = { day: 0, hour: 0, value: 0 }
+      hours.forEach((row, day) => row.forEach((value, hour) => {
+        if (value > peak.value) { peak.day = day; peak.hour = hour; peak.value = value }
+      }))
+      const cells = []
+      cells.push(h('span', { key: 'corner' }))
+      for (let hour = 0; hour < 24; hour += 1) {
+        cells.push(h('span', { key: `h${hour}`, className: 'bt-act-hm-hour' }, hour % 3 === 0 ? String(hour) : ''))
+      }
+      hours.forEach((row, day) => {
+        cells.push(h('span', { key: `d${day}`, className: 'bt-act-hm-day' }, names[day]))
+        row.forEach((value, hour) => {
+          const alpha = value === 0 ? 0 : 0.10 + (Math.log1p(value) / Math.log1p(max)) * 0.85
+          cells.push(h('span', {
+            key: `c${day}-${hour}`,
+            className: 'bt-act-hm-cell' + (value === 0 ? '' : ' is-on'),
+            style: { background: value === 0 ? undefined : `rgba(124,156,255,${alpha.toFixed(2)})` },
+            tabIndex: 0,
+            role: 'img',
+            'aria-label': `${t('activityHeatmap')} ${names[day]} ${hour}:00 · ${value}`,
+            title: `${names[day]} ${hour}:00 · ${value}`,
+          }))
+        })
+      })
+      return h('div', null,
+        h('div', { className: 'bt-act-heat' }, cells),
+        h('div', { className: 'bt-act-heat-foot' },
+          h('span', null, t('activityBusiest', { day: `周${names[peak.day]}`, hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })),
+          h('span', { className: 'bt-act-scale' }, '0',
+            [0, 0.25, 0.5, 0.75, 1].map(step => h('i', {
+              key: step,
+              style: { background: step === 0 ? '#232833' : `rgba(124,156,255,${(0.10 + step * 0.85).toFixed(2)})` },
+            })),
+            shortCount(max))))
+    }
+
+    function StatusDonut ({ parts }) {
+      const total = parts.reduce((sum, part) => sum + part.value, 0) || 1
+      const size = 116
+      const radius = size / 2 - 10
+      const circumference = 2 * Math.PI * radius
+      let offset = 0
+      const arcs = parts.map(part => {
+        const length = (part.value / total) * circumference
+        const arc = h('circle', {
+          key: part.label,
+          cx: size / 2, cy: size / 2, r: radius, fill: 'none', stroke: part.color, strokeWidth: 10,
+          strokeDasharray: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`,
+          strokeDashoffset: (-offset).toFixed(2),
+          transform: `rotate(-90 ${size / 2} ${size / 2})`,
+        })
+        offset += length
+        return arc
+      })
+      return h('div', { className: 'bt-act-donut' },
+        h('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, role: 'img', 'aria-label': parts.map(part => `${part.label} ${part.value}`).join('，') },
+          arcs,
+          h('text', { x: size / 2, y: size / 2 - 1, textAnchor: 'middle', className: 'bt-act-donut-num' }, String(parts.reduce((sum, part) => sum + part.value, 0))),
+          h('text', { x: size / 2, y: size / 2 + 13, textAnchor: 'middle', className: 'bt-act-donut-cap' }, t('total'))),
+        h('div', { className: 'bt-act-donut-legend' },
+          parts.map(part => h('span', { key: part.label },
+            h('i', { style: { background: part.color } }),
+            part.label,
+            h('b', null, String(part.value))))))
+    }
+
+    function ActivityPanel (props) {
+      const [doc, setDoc] = useState(null)
+      const [days, setDays] = useState(7)
+      const [error, setError] = useState(null)
+      const [renderTick, setRenderTick] = useState(0)
+
+      useEffect(() => {
+        let cancelled = false
+        let timer = null
+        const load = async () => {
+          try {
+            const next = await api('/activity?days=400')
+            if (cancelled) return
+            setDoc(next)
+            setError(null)
+            if (next.scanning === true) timer = setTimeout(load, 900)
+          } catch (problem) {
+            if (!cancelled) setError(problem.message)
+          }
+        }
+        void load()
+        return () => { cancelled = true; if (timer !== null) clearTimeout(timer) }
+      }, [renderTick])
+
+      const refresh = () => {
+        setDoc(null)
+        setRenderTick(tick => tick + 1)
+        void api('/activity/refresh', {}).catch(() => {})
+      }
+
+      if (error !== null) {
+        return h('div', { className: 'bt-empty' },
+          t('activityNoPersistence'),
+          h('button', { type: 'button', className: 'bt-btn', onClick: refresh }, t('activityRefresh')))
+      }
+      if (doc === null) return h('div', { className: 'bt-act-loading' }, t('activityScanning'))
+
+      const data = doc.data ?? { series: [], hours: [], projects: [], sessionsLite: [] }
+      const series = windowedSeries(data.series, days)
+      const activeDays = series.filter(entry => entry.turns + entry.tools > 0).length
+      const windowTurns = series.reduce((sum, entry) => sum + entry.turns, 0)
+      const windowTools = series.reduce((sum, entry) => sum + entry.tools, 0)
+      const projects = data.projects ?? []
+      const input = projects.reduce((sum, project) => sum + project.input, 0)
+      const output = projects.reduce((sum, project) => sum + project.output, 0)
+      const cacheRead = projects.reduce((sum, project) => sum + project.cacheRead, 0)
+      const all = input + output + cacheRead
+      const hit = cacheRead / (cacheRead + input || 1)
+      const topProjects = [...projects].sort((a, b) => (b.input + b.output) - (a.input + a.output))
+      const maxProject = Math.max(1, ...topProjects.map(project => project.input + project.output))
+      const totalProjectTokens = Math.max(1, topProjects.reduce((sum, project) => sum + project.input + project.output, 0))
+      const shownProjects = topProjects.slice(0, 10)
+      const rest = topProjects.slice(10)
+      const restSessions = rest.reduce((sum, project) => sum + project.sessions, 0)
+      const restTokens = rest.reduce((sum, project) => sum + project.input + project.output, 0)
+
+      const buckets = [50000, 200000, 500000, 1000000, 5000000]
+      const bucketLabels = ['<50k', '50–200k', '200–500k', '0.5–1M', '1–5M', '5M+']
+      const histogram = new Array(6).fill(0)
+      for (const session of data.sessionsLite ?? []) {
+        let index = buckets.findIndex(edge => session.tokens < edge)
+        if (index === -1) index = 5
+        histogram[index] += 1
+      }
+      const zombies = (data.sessionsLite ?? [])
+        .filter(session => session.idleDays >= 3 && session.tokens >= 500000)
+        .sort((a, b) => (b.tokens * b.idleDays) - (a.tokens * a.idleDays))
+        .slice(0, 6)
+
+      const statusParts = [
+        { label: t('pending'), value: props.counts.pending, color: '#f0a35e' },
+        { label: t('unread'), value: props.counts.unread, color: '#4fbf82' },
+        { label: t('running'), value: props.counts.running, color: '#5b8cff' },
+        { label: t('done'), value: props.counts.done, color: '#67c98a' },
+        { label: t('idle'), value: props.counts.idle, color: '#4a505d' },
+      ]
+
+      const kpi = (label, value, unit, hint) => h('div', { key: label, className: 'bt-act-kpi' },
+        h('div', { className: 'bt-act-kpi-k' }, label),
+        h('div', { className: 'bt-act-kpi-v' }, h('b', null, value), unit === '' ? null : h('i', null, unit)),
+        h('div', { className: 'bt-act-kpi-h' }, hint))
+
+      const section = (title, hint, children) => h('section', { className: 'bt-act-section' },
+        h('div', { className: 'bt-act-section-head' },
+          h('h3', null, title), h('span', null, hint), h('i', null)),
+        children)
+
+      const rhythm = section(t('sectionRhythm'), t('sectionRhythmHint'),
+        h('div', null,
+          h('div', { className: 'bt-act-kpis' },
+            kpi(t('activityKpiSpend'), shortCount(all), 'token', `输入 ${shortCount(input)} · 输出 ${shortCount(output)}`),
+            kpi(t('activityKpiHit'), (hit * 100).toFixed(1), '%', `缓存读 ${shortCount(cacheRead)}`),
+            kpi(t('activityKpiTurns'), String(windowTurns), '', `工具调用 ${shortCount(windowTools)} 次`),
+            kpi(t('activityKpiDays'), String(activeDays), `/ ${days} 天`, '按轮次或工具调用计')),
+          h('div', { className: 'bt-act-card' },
+            h('h4', null, t('activityHeatmap')),
+            h('p', { className: 'bt-act-hint' }, t('activityHeatmapHint')),
+            h(HeatGrid, { hours: data.hours ?? [] })),
+          h('div', { className: 'bt-act-card' },
+            h('h4', null, t('activityDaily')),
+            h('p', { className: 'bt-act-hint' }, t('activityDailyHint')),
+            h('div', { className: 'bt-act-duo' },
+              h(MiniTrend, { series, field: 'turns', color: '#7c9cff', label: t('activityTurns') }),
+              h(MiniTrend, { series, field: 'tools', color: '#67c98a', dash: true, label: t('activityTools') })))))
+
+      const projectRows = shownProjects.map((project, index) => {
+        const tokens = project.input + project.output
+        const idle = (data.sessionsLite ?? []).filter(session => session.cwd === project.cwd && session.idleDays >= 3).length
+        const color = ACTIVITY_PALETTE[index % ACTIVITY_PALETTE.length]
+        const name = project.cwd.split('/').filter(Boolean).pop() ?? project.cwd
+        return h('tr', { key: project.cwd || String(index) },
+          h('td', null, h('span', { className: 'bt-act-proj' }, h('i', { style: { background: color } }), h('b', { title: project.cwd }, name))),
+          h('td', { className: 'is-num' }, String(project.sessions)),
+          h('td', { className: 'is-num' }, String(project.turns)),
+          h('td', { className: 'is-num' },
+            h('span', { className: 'bt-act-share' }, h('i', { style: { width: `${(tokens / maxProject * 100).toFixed(1)}%`, background: color } })),
+            h('span', { className: 'bt-act-share-num' }, `${(tokens / Math.max(1, totalProjectTokens) * 100).toFixed(1)}%`)),
+          h('td', { className: 'is-num' }, shortCount(tokens)),
+          h('td', { className: 'is-num' + (idle >= 10 ? ' is-warn' : '') }, idle === 0 ? '—' : t('activityIdleUnit', { n: idle })))
+      })
+
+      const spend = section(t('sectionSpend'), t('sectionSpendHint'),
+        h('div', { className: 'bt-act-split' },
+          h('div', { className: 'bt-act-card' },
+            h('table', { className: 'bt-act-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, t('activityProjects')),
+                h('th', null, t('activitySessions')),
+                h('th', null, t('activityTurns')),
+                h('th', null, t('activityShare')),
+                h('th', null, t('activitySpend')),
+                h('th', null, t('activityIdle')))),
+              h('tbody', null, projectRows),
+              h('tfoot', null, h('tr', null, h('td', { colSpan: 6 },
+                t('activityRest', { n: rest.length, sessions: restSessions, tokens: shortCount(restTokens) })))))),
+          h('div', { className: 'bt-act-col' },
+            h('div', { className: 'bt-act-card' },
+              h('h4', null, t('activityCost')),
+              h('div', { className: 'bt-act-hit' }, h('b', null, `${(hit * 100).toFixed(1)}%`), h('span', null, '输入走缓存')),
+              [['输入', input, '#7c9cff'], ['输出', output, '#67c98a'], ['缓存读', cacheRead, '#f0a35e']].map(entry => h('div', { key: entry[0], className: 'bt-act-costrow' },
+                h('span', null, entry[0]),
+                h('span', { className: 'bt-act-track' }, h('i', { style: { width: `${Math.max(1.5, entry[1] / Math.max(1, all) * 100).toFixed(1)}%`, background: entry[2] } })),
+                h('b', null, shortCount(entry[1]))))),
+            h('div', { className: 'bt-act-card' },
+              h('h4', null, t('activityDist')),
+              h('p', { className: 'bt-act-hint' }, t('activityDistHint')),
+              h('div', { className: 'bt-act-hist' },
+                histogram.map((count, index) => h('div', { key: bucketLabels[index], className: 'bt-act-hist-col', title: `${bucketLabels[index]} · ${count}` },
+                  h('span', { className: 'bt-act-hist-num' }, String(count)),
+                  h('i', { style: { height: `${Math.max(2, count / Math.max(1, ...histogram) * 70)}px` } }),
+                  h('span', { className: 'bt-act-hist-label' }, bucketLabels[index]))))))))
+
+      const health = section(t('sectionHealth'), t('sectionHealthHint'),
+        h('div', { className: 'bt-act-split' },
+          h('div', { className: 'bt-act-card' },
+            h('h4', null, t('activityZombie')),
+            h('p', { className: 'bt-act-hint' }, t('activityZombieHint')),
+            h('div', { className: 'bt-act-zombies' },
+              zombies.length === 0
+                ? h('div', { className: 'bt-act-hint' }, t('activityEmpty'))
+                : zombies.map(session => h('div', { key: session.id, className: 'bt-act-zrow', title: session.title || session.id },
+                  h('span', { className: 'bt-act-zrow-t' }, session.title || session.id),
+                  h('span', { className: 'bt-act-zrow-v' }, shortCount(session.tokens)),
+                  h('span', { className: 'bt-act-zrow-d' }, `${session.idleDays} d`))))),
+          h('div', { className: 'bt-act-card' },
+            h('h4', null, t('activityStatus')),
+            h(StatusDonut, { parts: statusParts }))))
+
+      const progress = doc.scanning
+        ? h('div', { className: 'bt-act-progress' },
+          h('div', { className: 'bt-act-progress-bar' },
+            h('i', { style: { width: `${Math.round(((doc.progress?.done ?? 0) / Math.max(1, doc.progress?.total ?? 1)) * 100)}%` } })),
+          h('div', { className: 'bt-act-progress-text' },
+            t('activityProgress', { done: doc.progress?.done ?? 0, total: doc.progress?.total ?? 0 }),
+            ' · ', t('activityScanningHint')))
+        : null
+
+      return h('div', { className: 'bt-act' },
+        h('div', { className: 'bt-act-bar' },
+          h('div', { className: 'bt-act-windows' },
+            WINDOWS.map(size => h('button', {
+              key: size,
+              type: 'button',
+              className: 'bt-act-window' + (days === size ? ' is-on' : ''),
+              'aria-pressed': days === size ? 'true' : 'false',
+              onClick: () => setDays(size),
+            }, t(size === 7 ? 'window7' : size === 30 ? 'window30' : size === 90 ? 'window90' : 'windowAll')))),
+          h('div', { className: 'bt-act-status' },
+            h('span', { className: 'bt-act-scan' + (doc.scanning ? ' is-busy' : '') },
+              doc.scanning
+                ? t('activityScanning')
+                : t('activityStale', { time: (data.generatedAt ?? 0) === 0 ? '—' : new Date(data.generatedAt).toLocaleString(undefined, { hour12: false }).slice(5, 16) })),
+            h('button', { type: 'button', className: 'bt-btn bt-act-refresh', onClick: refresh }, t('activityRefresh')))),
+        progress,
+        doc.hasPersistence === false ? h('div', { className: 'bt-empty' }, t('activityNoPersistence')) : null,
+        rhythm,
+        spend,
+        health,
+        activeDays === 0 && doc.scanning !== true
+          ? h('div', { className: 'bt-empty' }, t('activityEmpty'), ' — ', t('activityEmptyHint'))
+          : null)
+    }
+
     function OverviewPanel (props) {
       const ids = props.useSessions(state => state.ids)
       const byId = props.useSessions(state => state.byId)
@@ -1001,6 +1429,7 @@ window.__ModuleLoader__.load({
       const statuses = props.useSessionStatus(map => map)
       const snap = useStore()
       const currentUi = useUi()
+      const [tab, setTab] = useState('sessions')
       const [selectedTags, setSelectedTags] = useState([])
       const [tagMode, setTagMode] = useState(TAG_MATCH.all)
       const [tagQuery, setTagQuery] = useState('')
@@ -1090,7 +1519,7 @@ window.__ModuleLoader__.load({
       }
 
       // Counts describe the current filter; unfiltered they are the totals.
-      const counts = Object.fromEntries(COUNTED.map(status => [status, 0]))
+      const counts = Object.fromEntries([...COUNTED, 'idle'].map(status => [status, 0]))
       for (const row of rows) if (counts[row.status] !== undefined) counts[row.status] += 1
 
       // Tag picker data. Usage ignores the tag filter itself, so a chosen tag
@@ -1283,6 +1712,22 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'bt-btn', onClick: () => { void exportPack() } }, t('export')),
             h('button', { type: 'button', className: 'bt-btn', onClick: () => commitUi({ importOpen: true }) }, t('import')),
             h('button', { type: 'button', className: 'bt-btn', onClick: () => commitUi({ manager: true, managerQuery: '' }) }, t('manage')))),
+        h('div', { className: 'bt-tabs', role: 'tablist' },
+          h('button', {
+            type: 'button', role: 'tab',
+            className: 'bt-tab' + (tab === 'sessions' ? ' is-on' : ''),
+            'aria-selected': tab === 'sessions' ? 'true' : 'false',
+            onClick: () => setTab('sessions'),
+          }, t('tabSessions')),
+          h('button', {
+            type: 'button', role: 'tab',
+            className: 'bt-tab' + (tab === 'activity' ? ' is-on' : ''),
+            'aria-selected': tab === 'activity' ? 'true' : 'false',
+            onClick: () => setTab('activity'),
+          }, t('tabActivity'))),
+        tab === 'activity'
+          ? h(ActivityPanel, { counts })
+          : h(React.Fragment, null,
         h('div', { className: 'bt-counts', 'aria-live': 'polite' },
           tallyChips(counts),
           h('span', { className: 'bt-count' }, t('total') + ' ', h('b', null, String(rows.length)))),
@@ -1425,7 +1870,7 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'bt-btn', onClick: clearFilters }, t('clearFilter'))))
           : null,
         h('div', { className: 'bt-list' },
-          viewPrefs.flat ? rows.map(row => rowNode(row, true)) : groups.map(groupNode)),
+          viewPrefs.flat ? rows.map(row => rowNode(row, true)) : groups.map(groupNode))),
         report !== null ? h('div', { className: 'bt-toast' },
           t('importReportTitle') + ' · ' + t('importReport', {
             added: report.added.length, skipped: report.skipped.length, conflicts: report.conflicts.length,
@@ -1659,6 +2104,106 @@ window.__ModuleLoader__.load({
 .bt-seg{height:24px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));font:inherit;font-size:11px;padding:0 10px;cursor:pointer}
 .bt-seg.is-on{background:rgba(74,90,138,.22);color:var(--dsw-alias-text-1,inherit)}
 .bt-seg:hover{color:var(--dsw-alias-text-1,inherit)}
+
+/* ---- overview tabs and the activity panel ---- */
+.bt-tabs{display:flex;gap:2px;margin-top:12px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18))}
+.bt-tab{height:30px;padding:0 14px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));font:inherit;font-size:12.5px;cursor:pointer;border-bottom:2px solid transparent;border-radius:6px 6px 0 0}
+.bt-tab:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
+.bt-tab.is-on{color:var(--dsw-alias-text-1,inherit);border-bottom-color:#7c9cff;font-weight:600}
+.bt-act{display:flex;flex-direction:column;gap:14px;padding-top:12px}
+.bt-act-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bt-act-windows{display:inline-flex;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.35));border-radius:999px;overflow:hidden}
+.bt-act-window{height:26px;padding:0 12px;border:0;background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));font:inherit;font-size:11.5px;cursor:pointer}
+.bt-act-window:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
+.bt-act-window.is-on{background:rgba(74,90,138,.30);color:var(--dsw-alias-text-1,inherit)}
+.bt-act-status{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-scan.is-busy{color:#f0a35e}
+.bt-act-refresh{height:24px;font-size:11px}
+.bt-act-progress{display:flex;flex-direction:column;gap:5px}
+.bt-act-progress-bar{height:6px;border-radius:3px;background:var(--dsw-alias-bg-3,rgba(127,127,127,.16));overflow:hidden}
+.bt-act-progress-bar i{display:block;height:100%;background:#f0a35e;transition:width .4s linear}
+.bt-act-progress-text{font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-section{display:flex;flex-direction:column;gap:8px}
+.bt-act-section-head{display:flex;align-items:baseline;gap:8px}
+.bt-act-section-head h3{margin:0;font-size:11.5px;font-weight:650;letter-spacing:.5px;color:var(--dsw-alias-text-2,rgba(255,255,255,.78));text-transform:uppercase}
+.bt-act-section-head span{font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-section-head i{flex:1;height:1px;background:var(--dsw-alias-border-1,rgba(127,127,127,.18))}
+.bt-act-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.bt-act-kpi{border:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.2));border-radius:8px;background:var(--dsw-alias-bg-2,rgba(127,127,127,.06));padding:8px 10px;min-width:0}
+.bt-act-kpi-k{font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-act-kpi-v{display:flex;align-items:baseline;gap:4px;margin-top:2px}
+.bt-act-kpi-v b{font-size:18px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.bt-act-kpi-v i{font-style:normal;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-kpi-h{font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-act-card{border:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.2));border-radius:10px;background:var(--dsw-alias-bg-2,rgba(127,127,127,.05));padding:10px 12px;min-width:0}
+.bt-act-card h4{margin:0 0 2px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
+.bt-act-hint{margin:0 0 8px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));line-height:1.5}
+.bt-act-duo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.bt-act-panel{min-width:0}
+.bt-act-panel-head{display:flex;align-items:baseline;gap:8px;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));margin-bottom:2px}
+.bt-act-panel-head > span:first-child{font-weight:600}
+.bt-act-panel-meta{margin-left:auto;font-variant-numeric:tabular-nums}
+.bt-act-axis{font-size:8.5px;fill:var(--dsw-alias-text-3,rgba(255,255,255,.55))}
+.bt-act-axis-line{stroke:var(--dsw-alias-border-1,rgba(127,127,127,.25));stroke-width:1}
+.bt-act-axis-row{display:flex;justify-content:space-between;font-size:8.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.55));padding:0 22px;margin-top:-2px}
+.bt-act-heat{display:grid;grid-template-columns:26px repeat(24,minmax(0,1fr));gap:2px;align-items:center;max-width:640px}
+.bt-act-hm-day{font-size:9px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));text-align:right;padding-right:4px}
+.bt-act-hm-hour{font-size:8.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.5));text-align:center}
+.bt-act-hm-cell{height:18px;border-radius:2px;background:rgba(127,127,127,.14)}
+.bt-act-hm-cell.is-on{cursor:default}
+.bt-act-hm-cell:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px}
+.bt-act-heat-foot{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));flex-wrap:wrap}
+.bt-act-scale{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.bt-act-scale i{display:inline-block;width:11px;height:9px;border-radius:2px}
+.bt-act-split{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:10px;align-items:start}
+.bt-act-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.bt-act-table{width:100%;border-collapse:collapse}
+.bt-act-table th{font-size:10px;font-weight:600;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));text-align:right;padding:0 8px 6px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18));white-space:nowrap}
+.bt-act-table th:first-child{text-align:left}
+.bt-act-table td{padding:5px 8px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.12));font-size:11.5px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dsw-alias-text-2,rgba(255,255,255,.82));white-space:nowrap}
+.bt-act-table td:first-child{text-align:left}
+.bt-act-table tbody tr:hover{background:var(--dsw-alias-bg-3,rgba(127,127,127,.12))}
+.bt-act-table tfoot td{padding-top:7px;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));border-bottom:0;border-top:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18))}
+.bt-act-table td.is-warn{color:#f0a35e}
+.bt-act-proj{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.bt-act-proj i{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.bt-act-proj b{font-weight:600;color:var(--dsw-alias-text-1,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.bt-act-share{display:inline-block;vertical-align:middle;width:64px;height:7px;border-radius:4px;background:rgba(127,127,127,.18);overflow:hidden;margin-right:6px}
+.bt-act-share i{display:block;height:100%}
+.bt-act-share-num{font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6))}
+.bt-act-hit{display:flex;align-items:baseline;gap:6px;margin:4px 0 10px}
+.bt-act-hit b{font-size:22px;font-weight:650;color:#f0a35e;line-height:1}
+.bt-act-hit span{font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-costrow{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-costrow > span:first-child{flex:0 0 56px}
+.bt-act-track{flex:1;height:8px;border-radius:4px;background:rgba(127,127,127,.18);overflow:hidden}
+.bt-act-track i{display:block;height:100%}
+.bt-act-costrow b{flex:0 0 54px;text-align:right;font-weight:600;color:var(--dsw-alias-text-2,rgba(255,255,255,.8));font-variant-numeric:tabular-nums}
+.bt-act-hist{display:flex;align-items:flex-end;gap:6px;height:96px}
+.bt-act-hist-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-width:0}
+.bt-act-hist-num{font-size:9.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));font-variant-numeric:tabular-nums}
+.bt-act-hist-col i{width:100%;max-width:34px;border-radius:3px;background:#7c9cff;opacity:.75}
+.bt-act-hist-label{font-size:9px;color:var(--dsw-alias-text-3,rgba(255,255,255,.55));white-space:nowrap}
+.bt-act-zombies{display:flex;flex-direction:column}
+.bt-act-zrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.12));font-size:11px}
+.bt-act-zrow-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-text-2,rgba(255,255,255,.82))}
+.bt-act-zrow-v{color:#f0a35e;font-variant-numeric:tabular-nums}
+.bt-act-zrow-d{width:44px;text-align:right;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));font-variant-numeric:tabular-nums}
+.bt-act-donut{display:flex;align-items:center;gap:14px}
+.bt-act-donut-legend{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+.bt-act-donut-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.bt-act-donut-legend b{color:var(--dsw-alias-text-2,rgba(255,255,255,.8));font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums}
+.bt-act-donut-num{fill:var(--dsw-alias-text-1,#e9eaee);font-size:17px;font-weight:650}
+.bt-act-donut-cap{fill:var(--dsw-alias-text-3,rgba(255,255,255,.6));font-size:9.5px}
+.bt-act-loading{padding:28px 4px;font-size:12px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
+@media (max-width:980px){
+  .bt-act-split{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  .bt-act-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bt-act-duo{grid-template-columns:1fr}
+}
+
 .bt-group{display:flex;flex-direction:column;gap:1px;padding-bottom:2px}
 .bt-group + .bt-group{margin-top:12px}
 .bt-group-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px 8px 9px;border:0;border-radius:6px;background:color-mix(in srgb, var(--dsw-alias-bg-1,#171920) 93%, var(--dsw-alias-text-1,#e7e8ec) 7%);box-shadow:inset 3px 0 0 var(--bt-proj,#7c9cff),0 1px 0 var(--dsw-alias-border-1,rgba(127,127,127,.16));color:inherit;font:inherit;cursor:pointer;text-align:left}

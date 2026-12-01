@@ -29,6 +29,7 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 | 行悬停 / `…` 菜单 | ✓ 落章、取消章；「标签…」打开选择器（触屏兜底） |
 | 会话标题旁 | 最多 3 枚标签 + `+N`；点芯片或「+ 标签」直接增删 |
 | 侧栏「会话总览」 | 跨全部 workspace：**按项目分组**（组头带计数、可折叠）、**标签多选 + 搜索**、全部包含/任一、归档开关、平铺/分组切换、点行进入会话 |
+| 总览「活动」页 | **节律**（周×小时热力图 + 每日活跃）、**投入**（项目表、成本结构、会话花费分布）、**健康**（该回头看的会话、当前状态）；默认近 7 天，可切 30/90/全部 |
 | 标签选择器 | 搜索/新建合一、勾选/取消、每行色点就地改色、管理标签、**临时标签**（不入标签库，随会话持久化） |
 | 管理标签 | 标签多时搜索、改名、色点改色、删除（级联移除所有引用） |
 | 标签包 | 导出 JSON 分享；导入按名字合并，冲突保留本地并报告 |
@@ -70,6 +71,18 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-filter.png" alt="会话总览：两个标签选中后的筛选条、全部包含/任一 切换与筛出的会话" width="1000">
 
 <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/overview-flat.png" alt="会话总览的平铺模式：每行显示项目色点与名字" width="1000">
+
+### 活动（示例数据）
+
+总览里的第二个标签页，回答三个问题：**什么时候在干、钱和活落在哪个项目、什么在拖**。
+
+- **节律**：周 × 小时热力图（对数色阶 + 数值图例 + 最忙时段 + 每格可键盘聚焦）与每日活跃双面板（轮次实线、工具调用虚线）。
+- **投入**：项目表（会话数、轮次、占比、花费、闲置），右侧成本结构（缓存命中率）与会话花费分布（长尾）。
+- **健康**：按「花费 × 闲置天数」排的烂尾会话，以及当前状态环形。
+
+数据两层来源：会话投影缓存出成本（毫秒级、准确），会话日志出节律（首次约 5–8 秒，之后按增量只读新增事件；缓存写在 `~/.dsh/storages/better-tag/activity.json`）。打开页面时先出成本与分布，节律显示进度条，算完自动填充。默认窗口**近 7 天**。
+
+<img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/screenshots/activity.png" alt="活动页：节律热力图、每日双面板、项目投入表、成本结构、花费分布与健康列表" width="1000">
 
 ### 标签选择器与临时标签（示例数据）
 
@@ -159,6 +172,7 @@ npm pack --dry-run   # 看会发出去的包内容
 
 - Tags in the sidebar row (before the timestamp), in the native hover card, and beside the session title.
 - A done stamp that survives restarts and clears itself when you send the next message.
+- An **activity** tab in the overview: weekday × hour heatmap, daily turns vs tool calls, a per-project spend table, cost structure with cache hit rate, a session spend histogram, and the sessions worth a second look. Seven-day window by default.
 - A cross-workspace **session overview** grouped by project: collapsible project headers with status tallies, a **multi-select tag filter with search** (pick several tags, switch between all-of and any-of), an archive toggle, and a flat view with a project dot per row. Sessions in a worktree or subdirectory count towards the project that contains them; sessions outside every workspace collect in an *Unassigned* group. Your grouped/flat choice and collapsed groups are remembered.
 - Temporary per-session tags, named tag packs (JSON export/import), and tag management with cascade delete.
 

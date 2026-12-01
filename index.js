@@ -9,15 +9,28 @@
 import os from 'node:os'
 import path from 'node:path'
 import { createStore } from './src/store.js'
+import { createActivity } from './src/activity.js'
 import { registerLocalApi } from './src/http.js'
 
 export const name = 'dsh-better-tag'
 export const inject = ['webServer']
 
-function storeDir () {
+function dshHome () {
   const home = process.env.DSH_HOME
-  if (typeof home === 'string' && home !== '') return path.join(home, 'storages', 'better-tag')
-  return path.join(process.env.HOME ?? os.homedir(), '.dsh', 'storages', 'better-tag')
+  if (typeof home === 'string' && home !== '') return home
+  return path.join(process.env.HOME ?? os.homedir(), '.dsh')
+}
+
+function storeDir () {
+  return path.join(dshHome(), 'storages', 'better-tag')
+}
+
+/** Where DSH keeps each session's projections: the cost side of the roll-up. */
+function projectionDirs () {
+  return [
+    path.join(dshHome(), 'storages', 'session_projcache', 'sessions'),
+    path.join(dshHome(), 'storages'),
+  ]
 }
 
 /**
@@ -30,7 +43,22 @@ export function apply (ctx) {
   const store = createStore({ dir: storeDir(), log })
   const disposers = []
 
-  disposers.push(registerLocalApi({ webServer: ctx.webServer, store, log }))
+  // Timing comes from the Host's own log reader, so the plugin never parses the
+  // session format and never ships a decoder. Without the service the panel
+  // still reports cost, just no rhythm.
+  let activity = null
+  try {
+    activity = createActivity({
+      dir: storeDir(),
+      projections: projectionDirs(),
+      persistence: ctx.get('sessionPersistence'),
+      log,
+    })
+  } catch (error) {
+    log.warn?.(`[better-tag] activity unavailable: ${error.message}`)
+  }
+
+  disposers.push(registerLocalApi({ webServer: ctx.webServer, store, activity, log }))
 
   try {
     disposers.push(ctx.on('api-session/activity', sessionId => {

@@ -123,6 +123,7 @@ function normalizeSession (sessionId, record) {
     tagIds,
     inlineTags: normalizeInlineTags(record?.inlineTags),
     done: record?.done === true,
+    doneAt: record?.done === true && Number.isFinite(record?.doneAt) ? record.doneAt : null,
     updatedAt: Number.isFinite(record?.updatedAt) ? record.updatedAt : Date.now(),
   }
 }
@@ -227,7 +228,11 @@ export function createStore ({ dir, log = console, rng = Math.random }) {
         record.inlineTags = normalizeInlineTags(inlineTags, parsed =>
           pickTagColor({ tags: data.tags, extra: parsed, rng }))
       }
-      if (typeof done === 'boolean') record.done = done
+      if (typeof done === 'boolean') {
+        if (done && record.done !== true) record.doneAt = Date.now()
+        if (!done) record.doneAt = null
+        record.done = done
+      }
       data.version += 1
       await persist()
       return state()
@@ -333,6 +338,7 @@ export function createStore ({ dir, log = console, rng = Math.random }) {
       const record = data.sessions[sessionId]
       if (!record || record.done !== true) return false
       record.done = false
+      record.doneAt = null
       record.updatedAt = Date.now()
       data.version += 1
       await persist()
