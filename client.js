@@ -69,7 +69,11 @@ window.__ModuleLoader__.load({
         sectionHealthHint: '什么在拖',
         activityKpiSpend: '窗口花费',
         activitySpendHint: '输入 {input} · 输出 {output}',
-        activityPeak: '峰 {peak} · 合计 {total}',
+        peakLabel: '峰 ',
+        totalLabel: '合计 ',
+        unitTurns: '轮',
+        activityBusiestSuffix: ' 个事件',
+        unitTools: '次',
         activityCacheHint: '缓存读 {value}',
         activityToolsHint: '工具调用 {value} 次',
         activityDaysUnit: '/ {days} 天',
@@ -91,7 +95,7 @@ window.__ModuleLoader__.load({
         activityKpiDays: '有活动的天数',
         activityHeatmap: '周 × 小时（累计）',
         activityHeatmapHint: '颜色越深事件越多；键盘可逐格聚焦',
-        activityBusiest: '最忙：{day} {hour} 点（{count} 个事件）',
+        activityBusiestHead: '最忙：{day} {hour} 点 · ',
         activityDaily: '每日活跃',
         activityDailyHint: '轮次实线、工具调用虚线；两段各自按峰值等比',
         activityTurns: '轮次',
@@ -211,7 +215,11 @@ window.__ModuleLoader__.load({
         sectionHealthHint: 'What is stuck',
         activityKpiSpend: 'Window spend',
         activitySpendHint: 'In {input} · out {output}',
-        activityPeak: 'Peak {peak} · total {total}',
+        peakLabel: 'peak ',
+        totalLabel: 'total ',
+        unitTurns: 'turns',
+        activityBusiestSuffix: ' events',
+        unitTools: 'calls',
         activityCacheHint: 'Cache read {value}',
         activityToolsHint: '{value} tool calls',
         activityDaysUnit: '/ {days} days',
@@ -233,7 +241,7 @@ window.__ModuleLoader__.load({
         activityKpiDays: 'Active days',
         activityHeatmap: 'Weekday × hour (all time)',
         activityHeatmapHint: 'Darker means more events; every cell is focusable',
-        activityBusiest: 'Busiest: {day} {hour}:00 ({count} events)',
+        activityBusiestHead: 'Busiest: {day} {hour}:00 · ',
         activityDaily: 'Daily activity',
         activityDailyHint: 'Turns solid, tool calls dashed; each panel scales to its own peak',
         activityTurns: 'Turns',
@@ -1174,8 +1182,9 @@ window.__ModuleLoader__.load({
     }
 
     /** One mini trend panel; `field` picks the series out of the window. */
-    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 76 }) {
+    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 84 }) {
       const [activeIndex, setActiveIndex] = useState(null)
+      const plotRef = useRef(null)
       // The plot geometry only changes with the data, never with the cursor.
       const geom = useMemo(() => {
         const values = series.map(entry => entry[field] ?? 0)
@@ -1183,49 +1192,56 @@ window.__ModuleLoader__.load({
         const total = values.reduce((sum, value) => sum + value, 0)
         const pad = 22
         const x = index => pad + (index * (width - pad * 2) / Math.max(1, values.length - 1))
-        const y = value => height - 16 - (value / max) * (height - 32)
+        const y = value => height - 22 - (value / max) * (height - 34)
         const points = values.map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ')
-        const area = `${points} L${x(values.length - 1).toFixed(1)},${height - 16} L${pad},${height - 16} Z`
+        const area = `${points} L${x(values.length - 1).toFixed(1)},${height - 22} L${pad},${height - 22} Z`
         const stride = Math.max(1, Math.ceil(series.length / 5))
         const ticks = series.map((entry, index) => index % stride === 0
           ? h('span', { key: `t${index}` }, entry.date.slice(5))
           : null)
-        const plot = h('svg', {
-          viewBox: `0 0 ${width} ${height}`, width: '100%', height, 'aria-hidden': true,
-        },
-        h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 16, y2: height - 16 }),
-        dash ? null : h('path', { d: area, fill: color, fillOpacity: 0.14 }),
-        h('path', {
-          d: points, fill: 'none', stroke: color, strokeWidth: 1.7, strokeLinejoin: 'round',
-          strokeDasharray: dash ? '4 3' : undefined,
-        }))
-        return { values, max, total, pad, x, y, ticks, plot }
-      }, [series, field, color, dash, width, height])
-      const { values, max, total, pad, x, y, ticks } = geom
+        return { values, max, total, pad, x, y, points, area, ticks }
+      }, [series, field, width, height])
+      const { values, max, total, pad, x, y, points, area, ticks } = geom
 
-      // Hovering anywhere in the plot snaps to the nearest day; arrow keys walk
-      // the same cursor so the values are reachable without a mouse.
-      const pick = event => {
-        const box = event.currentTarget.getBoundingClientRect()
-        const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(1, box.width)))
-        const index = Math.round(ratio * (values.length - 1))
-        // Moving within one day must not queue another render.
+      // Pointer x is measured in the SVG's own coordinate system. The element is
+      // wider than its viewBox (width:100% + preserveAspectRatio), so using the
+      // element box made the cursor drift away from the mouse.
+      const indexAt = clientX => {
+        const svg = plotRef.current
+        if (svg === null) return 0
+        const matrix = svg.getScreenCTM()
+        if (matrix === null) return 0
+        const local = new DOMPoint(clientX, 0).matrixTransform(matrix.inverse()).x
+        const ratio = (local - pad) / Math.max(1, width - pad * 2)
+        return Math.min(values.length - 1, Math.max(0, Math.round(ratio * (values.length - 1))))
+      }
+      const track = event => {
+        const index = indexAt(event.clientX)
         setActiveIndex(current => current === index ? current : index)
       }
       const step = delta => setActiveIndex(current => {
         const index = Math.min(values.length - 1, Math.max(0, (current ?? 0) + delta))
         return index
       })
-      const focus = activeIndex === null ? null : series[activeIndex]
-      const focusValue = focus === null ? 0 : focus[field] ?? 0
+
+      const pill = activeIndex === null ? null : (() => {
+        const unit = field === 'turns' ? t('unitTurns') : t('unitTools')
+        const text = `${series[activeIndex].date.slice(5)} · ${shortCount(values[activeIndex])} ${unit}`
+        const pillWidth = text.length * 5.7 + 16
+        const left = Math.min(Math.max(x(activeIndex) - pillWidth / 2, 1), width - pillWidth - 1)
+        const top = Math.max(1, y(values[activeIndex]) - 27)
+        return h('g', { className: 'bt-act-pill', 'aria-hidden': true },
+          h('rect', { x: left, y: top, width: pillWidth, height: 19, rx: 5, stroke: color }),
+          h('text', { x: left + pillWidth / 2, y: top + 13, textAnchor: 'middle' }, text))
+      })()
 
       return h('div', { className: 'bt-act-panel' },
         h('div', { className: 'bt-act-panel-head' },
           h('span', { className: 'bt-act-panel-name', style: { color } }, label),
-          h('span', { className: 'bt-act-panel-meta' + (focus === null ? '' : ' is-live') },
-            focus === null
-              ? t('activityPeak', { peak: shortCount(max), total: shortCount(total) })
-              : `${focus.date} · ${shortCount(focusValue)}`)),
+          h('span', { className: 'bt-act-panel-meta' },
+            h('span', null, t('peakLabel'), h('b', null, shortCount(max))),
+            h('span', { className: 'bt-act-sep' }, '·'),
+            h('span', null, t('totalLabel'), h('b', null, shortCount(total))))),
         h('div', {
           className: 'bt-act-plot',
           tabIndex: 0,
@@ -1237,16 +1253,24 @@ window.__ModuleLoader__.load({
             if (event.key === 'Escape') setActiveIndex(null)
           },
           onBlur: () => setActiveIndex(null),
+          onPointerMove: track,
+          onPointerDown: track,
+          onPointerLeave: () => setActiveIndex(null),
         },
         h('svg', {
+          ref: plotRef,
           viewBox: `0 0 ${width} ${height}`, width: '100%', height, 'aria-hidden': true,
-          onMouseMove: pick,
-          onMouseLeave: () => setActiveIndex(null),
         },
-        geom.plot,
+        h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 22, y2: height - 22 }),
+        dash ? null : h('path', { d: area, fill: color, fillOpacity: 0.14 }),
+        h('path', {
+          d: points, fill: 'none', stroke: color, strokeWidth: 1.7, strokeLinejoin: 'round',
+          strokeDasharray: dash ? '4 3' : undefined,
+        }),
         activeIndex === null ? null : h('g', null,
-          h('line', { x1: x(activeIndex), x2: x(activeIndex), y1: 6, y2: height - 16, stroke: color, strokeOpacity: 0.35, strokeWidth: 1 }),
-          h('circle', { cx: x(activeIndex), cy: y(values[activeIndex]), r: 3.2, fill: color, stroke: '#141519', strokeWidth: 1.5 }))),
+          h('line', { x1: x(activeIndex), x2: x(activeIndex), y1: 4, y2: height - 22, stroke: color, strokeOpacity: 0.3, strokeWidth: 1 }),
+          h('circle', { cx: x(activeIndex), cy: y(values[activeIndex]), r: 3.4, fill: color, stroke: '#141519', strokeWidth: 1.5 })),
+        pill),
         h('div', { className: 'bt-act-axis-row' }, ticks)))
     }
 
@@ -1321,8 +1345,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'bt-act-heat-foot' },
           h('span', { className: 'bt-act-callout' + (active === null ? '' : ' is-live') },
             active === null
-              ? t('activityBusiest', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })
-              : `${t('activityWeekday', { day: names[active.day] ?? '' })} ${active.hour}:00–${active.hour + 1}:00 · ${active.value}`),
+              ? h(React.Fragment, null,
+                t('activityBusiestHead', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}` }),
+                h('b', null, String(peak.value)),
+                t('activityBusiestSuffix'))
+              : h(React.Fragment, null,
+                `${t('activityWeekday', { day: names[active.day] ?? '' })} ${active.hour}:00–${active.hour + 1}:00 · `,
+                h('b', null, String(active.value)))),
           h('span', { className: 'bt-act-scale' }, '0',
             [0, 0.25, 0.5, 0.75, 1].map(step => h('i', {
               key: step,
@@ -2382,6 +2411,11 @@ window.__ModuleLoader__.load({
 .bt-act-duo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .bt-act-panel{min-width:0}
 .bt-act-panel-head{display:flex;align-items:baseline;gap:6px;font-size:10.5px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62));margin-bottom:3px;min-width:0}
+/* numbers carry the meaning; words around them stay quiet */
+.bt-act-panel-meta{display:inline-flex;gap:6px;align-items:baseline;color:var(--dsw-alias-text-3,rgba(255,255,255,.55))}
+.bt-act-panel-meta b{font-weight:650;color:var(--dsw-alias-text-2,rgba(255,255,255,.82));font-variant-numeric:tabular-nums}
+.bt-act-sep{opacity:.45}
+.bt-act-callout b,.bt-act-hit b{font-variant-numeric:tabular-nums}
 .bt-act-panel-name{font-weight:600;white-space:nowrap}
 .bt-act-panel-meta{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-act-axis{font-size:8.5px;fill:var(--dsw-alias-text-3,rgba(255,255,255,.55))}
@@ -2413,9 +2447,10 @@ window.__ModuleLoader__.load({
 .bt-act-card-head h4{margin:0}
 .bt-act-kpi-k{display:flex;align-items:center;gap:1px}
 .bt-act-spark{display:block}
-.bt-act-plot{outline:none;padding:2px 0 5px}
+.bt-act-pill rect{fill:#232936;stroke-opacity:.65;stroke-width:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
+.bt-act-pill text{fill:#eceef3;font-size:10px;font-weight:600;font-variant-numeric:tabular-nums}
+.bt-act-plot{outline:none;padding:2px 0 5px;touch-action:none}
 .bt-act-plot:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px;border-radius:5px}
-.bt-act-panel-meta.is-live{color:var(--dsw-alias-text-1,inherit);font-weight:600}
 .bt-act-callout.is-live{color:var(--dsw-alias-text-1,inherit);font-weight:600}
 .bt-act-hm-cell{transition:outline-color 120ms ease}
 .bt-act-hm-cell:hover{outline:1px solid rgba(255,255,255,.55);outline-offset:1px}
