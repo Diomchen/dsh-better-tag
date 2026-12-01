@@ -74,6 +74,7 @@ window.__ModuleLoader__.load({
         activityToolsHint: '工具调用 {value} 次',
         activityDaysUnit: '/ {days} 天',
         activityDaysHint: '按轮次或工具调用计',
+        helpLabel: '说明',
         activityWeekdays: '日,一,二,三,四,五,六',
         activityWeekday: '周{day}',
         activityHitHint: '输入走缓存',
@@ -215,6 +216,7 @@ window.__ModuleLoader__.load({
         activityToolsHint: '{value} tool calls',
         activityDaysUnit: '/ {days} days',
         activityDaysHint: 'Counted by turns or tool calls',
+        helpLabel: 'Help',
         activityWeekdays: 'Sun,Mon,Tue,Wed,Thu,Fri,Sat',
         activityWeekday: '{day}',
         activityHitHint: 'input served from cache',
@@ -1202,6 +1204,30 @@ window.__ModuleLoader__.load({
         h('div', { className: 'bt-act-axis-row' }, ticks))
     }
 
+    /**
+     * The small "?" that carries an explanation instead of a permanent line of
+     * 10px text. Opens on hover, on focus, or on tap; Escape closes it.
+     */
+    function HelpTip ({ text, label }) {
+      const [open, setOpen] = useState(false)
+      const id = useRef(`bt-help-${Math.random().toString(36).slice(2, 9)}`)
+      return h('span', { className: 'bt-help' },
+        h('button', {
+          type: 'button',
+          className: 'bt-help-btn',
+          'aria-label': label ?? text,
+          'aria-describedby': open ? id.current : undefined,
+          'aria-expanded': open ? 'true' : 'false',
+          onMouseEnter: () => setOpen(true),
+          onMouseLeave: () => setOpen(false),
+          onFocus: () => setOpen(true),
+          onBlur: () => setOpen(false),
+          onClick: () => setOpen(value => !value),
+          onKeyDown: event => { if (event.key === 'Escape') setOpen(false) },
+        }, '?'),
+        open ? h('span', { className: 'bt-help-pop', role: 'tooltip', id: id.current }, text) : null)
+    }
+
     /** 7 × 24 grid; every cell answers a keyboard focus with its own value. */
     function HeatGrid ({ hours }) {
       const names = String(translate('activityWeekdays') ?? '').split(',')
@@ -1411,14 +1437,14 @@ window.__ModuleLoader__.load({
         { label: t('idle'), value: liveCounts.idle, color: '#4a505d' },
       ]
 
-      const kpi = (label, value, unit, hint) => h('div', { key: label, className: 'bt-act-kpi' },
-        h('div', { className: 'bt-act-kpi-k' }, label),
+      const kpi = (label, value, unit, hint, help = null) => h('div', { key: label, className: 'bt-act-kpi' },
+        h('div', { className: 'bt-act-kpi-k' }, label, help === null ? null : h(HelpTip, { text: help })),
         h('div', { className: 'bt-act-kpi-v' }, h('b', null, value), unit === '' ? null : h('i', null, unit)),
         h('div', { className: 'bt-act-kpi-h' }, hint))
 
       const section = (title, hint, children) => h('section', { className: 'bt-act-section' },
         h('div', { className: 'bt-act-section-head' },
-          h('h3', null, title), h('span', null, hint), h('i', null)),
+          h('h3', null, title), hint === null ? null : h(HelpTip, { text: hint }), h('i', null)),
         children)
 
       const windowLabel = days >= 400 ? '' : t('activityDaysUnit', { days })
@@ -1428,14 +1454,16 @@ window.__ModuleLoader__.load({
             kpi(t('activityKpiSpend'), shortCount(all), 'token', t('activitySpendHint', { input: shortCount(input), output: shortCount(output) })),
             kpi(t('activityKpiHit'), (hit * 100).toFixed(1), '%', t('activityCacheHint', { value: shortCount(cacheRead) })),
             kpi(t('activityKpiTurns'), String(windowTurns), '', t('activityToolsHint', { value: shortCount(windowTools) })),
-            kpi(t('activityKpiDays'), String(activeDays), windowLabel, days >= 400 ? t('activityAllDays') : t('activityDaysHint'))),
+            kpi(t('activityKpiDays'), String(activeDays), windowLabel, days >= 400 ? t('activityAllDays') : '')),
           h('div', { className: 'bt-act-card' },
-            h('h4', null, t('activityHeatmap')),
-            h('p', { className: 'bt-act-hint' }, t('activityHeatmapHint')),
+            h('div', { className: 'bt-act-card-head' },
+              h('h4', null, t('activityHeatmap')),
+              h(HelpTip, { text: t('activityHeatmapHint') })),
             h(HeatGrid, { hours: data.hours ?? [] })),
           h('div', { className: 'bt-act-card' },
-            h('h4', null, t('activityDaily')),
-            h('p', { className: 'bt-act-hint' }, t('activityDailyHint')),
+            h('div', { className: 'bt-act-card-head' },
+              h('h4', null, t('activityDaily')),
+              h(HelpTip, { text: t('activityDailyHint') })),
             h('div', { className: 'bt-act-duo' },
               h(MiniTrend, { series, field: 'turns', color: '#7c9cff', label: t('activityTurns') }),
               h(MiniTrend, { series, field: 'tools', color: '#67c98a', dash: true, label: t('activityTools') })))))
@@ -1486,8 +1514,9 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'bt-act-track' }, h('i', { style: { width: `${Math.max(1.5, entry[1] / Math.max(1, all) * 100).toFixed(1)}%`, background: entry[2] } })),
                 h('b', null, shortCount(entry[1]))))),
             h('div', { className: 'bt-act-card' },
-              h('h4', null, t('activityDist')),
-              h('p', { className: 'bt-act-hint' }, t('activityDistHint')),
+              h('div', { className: 'bt-act-card-head' },
+                h('h4', null, t('activityDist')),
+                h(HelpTip, { text: t('activityDistHint') })),
               h('div', { className: 'bt-act-hist' },
                 histogram.map((count, index) => h('div', { key: bucketLabels[index], className: 'bt-act-hist-col', title: `${bucketLabels[index]} · ${count}` },
                   h('span', { className: 'bt-act-hist-num' }, String(count)),
@@ -1497,8 +1526,9 @@ window.__ModuleLoader__.load({
       const health = section(t('sectionHealth'), t('sectionHealthHint'),
         h('div', { className: 'bt-act-split' },
           h('div', { className: 'bt-act-card' },
-            h('h4', null, t('activityZombie')),
-            h('p', { className: 'bt-act-hint' }, t('activityZombieHint')),
+            h('div', { className: 'bt-act-card-head' },
+              h('h4', null, t('activityZombie')),
+              h(HelpTip, { text: t('activityZombieHint') })),
             h('div', { className: 'bt-act-zombies' },
               zombies.length === 0
                 ? h('div', { className: 'bt-act-hint' }, t('activityZombieNone'))
@@ -1934,6 +1964,7 @@ window.__ModuleLoader__.load({
                     })),
                 h('div', { className: 'bt-tagpop-hint', 'aria-hidden': 'true' }, t('tagKeys')))
                 : null),
+            h(HelpTip, { text: t('filterHint') }),
             h('div', { className: 'bt-selchips', role: 'group', 'aria-label': t('selectedTagsLabel') },
               selectedTagObjects.map(tag => h('span', {
                 key: tag.id, className: 'bt-selchip', style: { '--bt-chip': tag.color },
@@ -1949,10 +1980,10 @@ window.__ModuleLoader__.load({
                 onClick: () => removeTag(tag.id),
               }, h(CloseIcon, { size: 9 })))))),
           h('div', { className: 'bt-filter-row is-second' },
-            h('span', { className: 'bt-filter-meta' },
-              selectedTags.length === 0
-                ? t('filterHint')
-                : `${t('selectedTags', { n: selectedTags.length })} · ${t('filteredOf', { n: rows.length, total: all.length })}`),
+            selectedTags.length === 0
+              ? null
+              : h('span', { className: 'bt-filter-meta' },
+                `${t('selectedTags', { n: selectedTags.length })} · ${t('filteredOf', { n: rows.length, total: all.length })}`),
             h('div', { className: 'bt-filter-actions' },
               selectedTags.length > 1
                 ? h('div', { className: 'bt-mode', role: 'group', 'aria-label': t('tagMode') },
@@ -2295,6 +2326,14 @@ window.__ModuleLoader__.load({
 .bt-act-table th.is-sortable{cursor:pointer;user-select:none}
 .bt-act-table th.is-sortable:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
 .bt-act-table th.is-on{color:#7c9cff}
+.bt-help{position:relative;display:inline-flex;align-items:center;margin-left:5px;vertical-align:middle}
+.bt-help-btn{width:14px;height:14px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.45));background:transparent;color:var(--dsw-alias-text-3,rgba(255,255,255,.55));font-size:9px;line-height:1;display:inline-grid;place-items:center;cursor:help;transition:color 150ms ease,border-color 150ms ease}
+.bt-help-btn:hover,.bt-help-btn:focus-visible{color:var(--dsw-alias-text-1,inherit);border-color:var(--dsw-alias-text-3,rgba(255,255,255,.55))}
+.bt-help-pop{position:absolute;top:calc(100% + 6px);left:-6px;z-index:40;width:max-content;max-width:250px;min-width:110px;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-2,rgba(127,127,127,.4));background:#222734;color:var(--dsw-alias-text-2,rgba(255,255,255,.8));font-size:11px;line-height:1.55;box-shadow:0 10px 28px rgba(0,0,0,.45);pointer-events:none}
+.bt-act-card-head{display:flex;align-items:center;gap:2px;margin-bottom:2px}
+.bt-act-col .bt-help-pop{left:auto;right:-6px}
+.bt-act-card-head h4{margin:0}
+.bt-act-kpi-k{display:flex;align-items:center;gap:1px}
 .bt-act-spark{display:block}
 .bt-act-details{margin-top:8px}
 .bt-act-details summary{cursor:pointer;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6))}
