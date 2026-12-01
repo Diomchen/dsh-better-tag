@@ -64,7 +64,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check index.js && node --check client.js && node --check src/store.js && node --check src/http.js",
+    "check": "node --check index.js && node --check client.js && node --check src/store.js && node --check src/http.js && node --check src/activity.js",
     "prepack": "npm run check && npm test"
   }
 }

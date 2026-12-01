@@ -117,21 +117,21 @@ export function registerLocalApi ({ webServer, store, activity = null, log = con
           const state = await live.deleteTag({ id: body.id })
           return send(res, 200, { ok: true, ...state })
         }
-        if (req.method === 'GET' && route === '/activity') {
-          const viewer = active?.activity ?? activity
-          if (viewer === null || viewer === undefined) return send(res, 503, { ok: false, error: 'activity-unavailable' })
-          // Answer immediately from the cache and let the scan run in the
-          // background: the panel shows cost right away and polls for the rest.
-          viewer.ensure()
-          const days = Number(url.searchParams.get('days'))
-          const snapshot = await viewer.snapshot(Number.isFinite(days) && days > 0 ? Math.min(days, 400) : 180)
-          return send(res, 200, { ok: true, ...snapshot })
-        }
-        if (req.method === 'POST' && route === '/activity/refresh') {
-          const viewer = active?.activity ?? activity
-          if (viewer === null || viewer === undefined) return send(res, 503, { ok: false, error: 'activity-unavailable' })
-          viewer.refresh()
-          return send(res, 200, { ok: true, scanning: true })
+        if (route.startsWith('/activity')) {
+          const rollup = active?.activity ?? activity
+          if (rollup === null || rollup === undefined) return send(res, 503, { ok: false, error: 'activity-unavailable' })
+          if (req.method === 'POST' && route === '/activity/refresh') {
+            rollup.refresh()
+            return send(res, 200, { ok: true, scanning: true })
+          }
+          if (req.method === 'GET' && route === '/activity') {
+            // Answer from the cache immediately and let the scan run in the
+            // background: the panel shows cost at once and polls for the rest.
+            rollup.ensure()
+            const days = Number(url.searchParams.get('days'))
+            const snapshot = await rollup.snapshot(Number.isFinite(days) && days > 0 ? Math.min(days, 400) : 180)
+            return send(res, 200, { ok: true, ...snapshot })
+          }
         }
         if (req.method === 'POST' && route === '/import') {
           const body = await readJson(req)

@@ -356,6 +356,7 @@ export function createStore ({ dir, log = console, rng = Math.random }) {
       child.tagIds = parent.tagIds.filter(id => tagById(id)).slice(0, MAX_TAGS_PER_SESSION)
       child.inlineTags = (parent.inlineTags ?? []).map(tag => ({ name: tag.name, color: tag.color }))
       child.done = false
+    child.doneAt = null
       child.updatedAt = Date.now()
       data.sessions[toSessionId] = child
       data.version += 1

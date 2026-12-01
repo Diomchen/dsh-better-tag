@@ -67,7 +67,24 @@ window.__ModuleLoader__.load({
         sectionSpendHint: '钱和活落在哪个项目',
         sectionHealth: '健康',
         sectionHealthHint: '什么在拖',
-        activityKpiSpend: '累计花费',
+        activityKpiSpend: '窗口花费',
+        activitySpendHint: '输入 {input} · 输出 {output}',
+        activityPeak: '峰 {peak} · 合计 {total}',
+        activityCacheHint: '缓存读 {value}',
+        activityToolsHint: '工具调用 {value} 次',
+        activityDaysUnit: '/ {days} 天',
+        activityDaysHint: '按轮次或工具调用计',
+        activityWeekdays: '日,一,二,三,四,五,六',
+        activityWeekday: '周{day}',
+        activityHitHint: '输入走缓存',
+        activityCostInput: '输入',
+        activityCostOutput: '输出',
+        activityCostCache: '缓存读',
+        activityAllDays: '全部',
+        activityShape: '形状',
+        activityZombieNone: '这个窗口里没有烂尾的会话',
+        activityRetry: '重试',
+        activityHeatTable: '每个时段的具体数值（{n} 个有活动的格子）',
         activityKpiHit: '缓存命中率',
         activityKpiTurns: '轮次',
         activityKpiDays: '有活动的天数',
@@ -83,7 +100,7 @@ window.__ModuleLoader__.load({
         activityShare: '占比',
         activitySpend: '花费',
         activityIdle: '闲置',
-        activityIdleUnit: '{n} 条',
+        activityIdleUnit: '{n}',
         activityRest: '前 10 个项目 · 其余 {n} 个共 {sessions} 条会话 / {tokens} token',
         activityCost: '成本结构',
         activityDist: '会话花费分布',
@@ -191,7 +208,24 @@ window.__ModuleLoader__.load({
         sectionSpendHint: 'Which project eats it',
         sectionHealth: 'Health',
         sectionHealthHint: 'What is stuck',
-        activityKpiSpend: 'Total spend',
+        activityKpiSpend: 'Window spend',
+        activitySpendHint: 'In {input} · out {output}',
+        activityPeak: 'Peak {peak} · total {total}',
+        activityCacheHint: 'Cache read {value}',
+        activityToolsHint: '{value} tool calls',
+        activityDaysUnit: '/ {days} days',
+        activityDaysHint: 'Counted by turns or tool calls',
+        activityWeekdays: 'Sun,Mon,Tue,Wed,Thu,Fri,Sat',
+        activityWeekday: '{day}',
+        activityHitHint: 'input served from cache',
+        activityCostInput: 'Input',
+        activityCostOutput: 'Output',
+        activityCostCache: 'Cache read',
+        activityAllDays: 'All',
+        activityShape: 'Trend',
+        activityZombieNone: 'Nothing abandoned in this window',
+        activityRetry: 'Retry',
+        activityHeatTable: 'Exact values per slot ({n} active cells)',
         activityKpiHit: 'Cache hit rate',
         activityKpiTurns: 'Turns',
         activityKpiDays: 'Active days',
@@ -1087,8 +1121,8 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     const ACTIVITY_DAY = 86400000
-    const ACTIVITY_PALETTE = ['#7c9cff', '#f0a35e', '#67c98a', '#c084fc', '#5ec8d8', '#6ea8fe', '#f07a7a', '#9aa0ad', '#b58cff', '#e0a3ff']
-    const WINDOWS = [7, 30, 90, 3650]
+    /** Window presets. 400 days is everything the Host keeps. */
+    const WINDOWS = [[7, 'window7'], [30, 'window30'], [90, 'window90'], [400, 'activityAllDays']]
 
     function shortCount (value) {
       if (!Number.isFinite(value) || value === 0) return '0'
@@ -1096,6 +1130,26 @@ window.__ModuleLoader__.load({
       if (value >= 1e6) return (value / 1e6).toFixed(1) + 'M'
       if (value >= 1e3) return (value / 1e3).toFixed(1) + 'k'
       return String(Math.round(value))
+    }
+
+    /** Fill the gaps between the first and last recorded day (capped). */
+    function fullSeries (series) {
+      const rows = (series ?? []).filter(entry => entry.turns + entry.tools > 0 || true)
+      if (rows.length === 0) return []
+      const last = rows[rows.length - 1].date
+      const first = rows[0].date
+      const out = []
+      const start = Date.parse(`${first}T00:00:00`)
+      const end = Date.parse(`${last}T00:00:00`)
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return rows
+      const days = Math.min(400, Math.round((end - start) / ACTIVITY_DAY) + 1)
+      const byDate = new Map(rows.map(entry => [entry.date, entry]))
+      for (let index = days - 1; index >= 0; index -= 1) {
+        const date = new Date(end - index * ACTIVITY_DAY)
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+        out.push(byDate.get(key) ?? { date: key, turns: 0, tools: 0 })
+      }
+      return out
     }
 
     function windowedSeries (series, days) {
@@ -1150,13 +1204,14 @@ window.__ModuleLoader__.load({
 
     /** 7 × 24 grid; every cell answers a keyboard focus with its own value. */
     function HeatGrid ({ hours }) {
-      const names = ['日', '一', '二', '三', '四', '五', '六']
+      const names = String(translate('activityWeekdays') ?? '').split(',')
       const max = Math.max(1, ...hours.flat())
       const peak = { day: 0, hour: 0, value: 0 }
       hours.forEach((row, day) => row.forEach((value, hour) => {
         if (value > peak.value) { peak.day = day; peak.hour = hour; peak.value = value }
       }))
       const cells = []
+      let activeCells = 0
       cells.push(h('span', { key: 'corner' }))
       for (let hour = 0; hour < 24; hour += 1) {
         cells.push(h('span', { key: `h${hour}`, className: 'bt-act-hm-hour' }, hour % 3 === 0 ? String(hour) : ''))
@@ -1164,6 +1219,7 @@ window.__ModuleLoader__.load({
       hours.forEach((row, day) => {
         cells.push(h('span', { key: `d${day}`, className: 'bt-act-hm-day' }, names[day]))
         row.forEach((value, hour) => {
+          if (value > 0) activeCells += 1
           const alpha = value === 0 ? 0 : 0.10 + (Math.log1p(value) / Math.log1p(max)) * 0.85
           cells.push(h('span', {
             key: `c${day}-${hour}`,
@@ -1178,14 +1234,32 @@ window.__ModuleLoader__.load({
       })
       return h('div', null,
         h('div', { className: 'bt-act-heat' }, cells),
+        h('details', { className: 'bt-act-details' },
+          h('summary', null, t('activityHeatTable', { n: activeCells })),
+          h('div', { className: 'bt-act-fallback' },
+            h('table', null,
+              h('tbody', null, hours.flatMap((row, day) => row.map((value, hour) => value === 0 ? null : h('tr', { key: `f${day}-${hour}` },
+                h('td', null, names[day]),
+                h('td', null, `${hour}:00`),
+                h('td', null, String(value))))))))),
         h('div', { className: 'bt-act-heat-foot' },
-          h('span', null, t('activityBusiest', { day: `周${names[peak.day]}`, hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })),
+          h('span', null, t('activityBusiest', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })),
           h('span', { className: 'bt-act-scale' }, '0',
             [0, 0.25, 0.5, 0.75, 1].map(step => h('i', {
               key: step,
               style: { background: step === 0 ? '#232833' : `rgba(124,156,255,${(0.10 + step * 0.85).toFixed(2)})` },
             })),
             shortCount(max))))
+    }
+
+    /** Tiny per-project trend; decorative, so it stays out of the a11y tree. */
+    function Spark ({ values, color }) {
+      const width = 96
+      const height = 24
+      const max = Math.max(1, ...values)
+      const points = values.map((value, index) => `${(index * width / Math.max(1, values.length - 1)).toFixed(1)},${(height - 3 - (value / max) * (height - 6)).toFixed(1)}`).join(' ')
+      return h('svg', { viewBox: `0 0 ${width} ${height}`, width, height: height, 'aria-hidden': true, className: 'bt-act-spark' },
+        h('polyline', { points, fill: 'none', stroke: color ?? '#7c9cff', strokeWidth: 1.4, opacity: 0.85 }))
     }
 
     function StatusDonut ({ parts }) {
@@ -1218,81 +1292,123 @@ window.__ModuleLoader__.load({
             h('b', null, String(part.value))))))
     }
 
-    function ActivityPanel (props) {
+    function ActivityPanel ({ liveCounts }) {
       const [doc, setDoc] = useState(null)
       const [days, setDays] = useState(7)
-      const [error, setError] = useState(null)
-      const [renderTick, setRenderTick] = useState(0)
+      const [sortKey, setSortKey] = useState('tokens')
+      const [problem, setProblem] = useState(null)
+      const [pollLeft, setPollLeft] = useState(0)
+      const [tick, setTick] = useState(0)
 
+      // One fetch, every window: the Host ships per-session facts and the panel
+      // aggregates, so switching 7/30/90/all never goes back to the network.
       useEffect(() => {
         let cancelled = false
         let timer = null
+        let left = pollLeft
         const load = async () => {
           try {
             const next = await api('/activity?days=400')
             if (cancelled) return
             setDoc(next)
-            setError(null)
-            if (next.scanning === true) timer = setTimeout(load, 900)
-          } catch (problem) {
-            if (!cancelled) setError(problem.message)
+            setProblem(null)
+            if (next.scanning === true || left > 0) {
+              left = Math.max(0, left - 1)
+              timer = setTimeout(load, 900)
+            }
+          } catch (error) {
+            if (!cancelled) setProblem(error.message)
           }
         }
         void load()
         return () => { cancelled = true; if (timer !== null) clearTimeout(timer) }
-      }, [renderTick])
+      }, [tick])
 
       const refresh = () => {
-        setDoc(null)
-        setRenderTick(tick => tick + 1)
+        setProblem(null)
+        setPollLeft(3)
+        setTick(value => value + 1)
         void api('/activity/refresh', {}).catch(() => {})
       }
 
-      if (error !== null) {
-        return h('div', { className: 'bt-empty' },
-          t('activityNoPersistence'),
-          h('button', { type: 'button', className: 'bt-btn', onClick: refresh }, t('activityRefresh')))
+      if (doc === null) {
+        return h('div', { className: 'bt-act' },
+          problem === null
+            ? h('div', { className: 'bt-act-loading' }, t('activityScanning'))
+            : h('div', { className: 'bt-empty' },
+              problem,
+              h('button', { type: 'button', className: 'bt-btn', onClick: refresh }, t('activityRetry'))))
       }
-      if (doc === null) return h('div', { className: 'bt-act-loading' }, t('activityScanning'))
 
-      const data = doc.data ?? { series: [], hours: [], projects: [], sessionsLite: [] }
-      const series = windowedSeries(data.series, days)
+      const data = doc.data ?? { series: [], hours: [], projectDays: {}, sessions: [] }
+      const series = days >= 400 ? fullSeries(data.series) : windowedSeries(data.series, days)
       const activeDays = series.filter(entry => entry.turns + entry.tools > 0).length
       const windowTurns = series.reduce((sum, entry) => sum + entry.turns, 0)
       const windowTools = series.reduce((sum, entry) => sum + entry.tools, 0)
-      const projects = data.projects ?? []
-      const input = projects.reduce((sum, project) => sum + project.input, 0)
-      const output = projects.reduce((sum, project) => sum + project.output, 0)
-      const cacheRead = projects.reduce((sum, project) => sum + project.cacheRead, 0)
+
+      // Every number below is scoped to the chosen window, so the KPI, the table,
+      // the histogram and the cost card always agree with each other.
+      const cutoff = Date.now() - days * ACTIVITY_DAY
+      const sessions = (data.sessions ?? []).filter(session => days >= 400 || session.lastPromptAt >= cutoff)
+      const sessionsWithSpend = sessions.filter(session => session.input + session.output > 0)
+      const input = sessions.reduce((sum, session) => sum + session.input, 0)
+      const output = sessions.reduce((sum, session) => sum + session.output, 0)
+      const cacheRead = sessions.reduce((sum, session) => sum + session.cacheRead, 0)
       const all = input + output + cacheRead
       const hit = cacheRead / (cacheRead + input || 1)
-      const topProjects = [...projects].sort((a, b) => (b.input + b.output) - (a.input + a.output))
-      const maxProject = Math.max(1, ...topProjects.map(project => project.input + project.output))
-      const totalProjectTokens = Math.max(1, topProjects.reduce((sum, project) => sum + project.input + project.output, 0))
-      const shownProjects = topProjects.slice(0, 10)
-      const rest = topProjects.slice(10)
-      const restSessions = rest.reduce((sum, project) => sum + project.sessions, 0)
-      const restTokens = rest.reduce((sum, project) => sum + project.input + project.output, 0)
 
-      const buckets = [50000, 200000, 500000, 1000000, 5000000]
+      const byProject = new Map()
+      for (const session of sessions) {
+        const cwd = session.cwd
+        const base = byProject.get(cwd) ?? { cwd, sessions: 0, turns: 0, tokens: 0, idle: 0 }
+        base.sessions += 1
+        base.turns += session.turns
+        base.tokens += session.input + session.output
+        const idleDays = Math.floor((Date.now() - session.lastPromptAt) / ACTIVITY_DAY)
+        if (session.lastPromptAt > 0 && idleDays >= 3) base.idle += 1
+        byProject.set(cwd, base)
+      }
+      const projects = [...byProject.values()]
+      const totalTokens = Math.max(1, projects.reduce((sum, project) => sum + project.tokens, 0))
+      const maxTokens = Math.max(1, ...projects.map(project => project.tokens))
+      const sorted = [...projects].sort((a, b) => (b[sortKey] ?? b.tokens) - (a[sortKey] ?? a.tokens))
+      const shownProjects = sorted.slice(0, 10)
+      const rest = sorted.slice(10)
+      const restSessions = rest.reduce((sum, project) => sum + project.sessions, 0)
+      const restTokens = rest.reduce((sum, project) => sum + project.tokens, 0)
+
+      const edges = [50000, 200000, 500000, 1000000, 5000000]
       const bucketLabels = ['<50k', '50–200k', '200–500k', '0.5–1M', '1–5M', '5M+']
       const histogram = new Array(6).fill(0)
-      for (const session of data.sessionsLite ?? []) {
-        let index = buckets.findIndex(edge => session.tokens < edge)
+      for (const session of sessionsWithSpend) {
+        let index = edges.findIndex(edge => session.input + session.output < edge)
         if (index === -1) index = 5
         histogram[index] += 1
       }
-      const zombies = (data.sessionsLite ?? [])
-        .filter(session => session.idleDays >= 3 && session.tokens >= 500000)
+
+      const zombies = sessions
+        .map(session => ({ ...session, tokens: session.input + session.output, idleDays: Math.floor((Date.now() - session.lastPromptAt) / ACTIVITY_DAY) }))
+        .filter(session => session.tokens >= 500000 && session.idleDays >= 3)
         .sort((a, b) => (b.tokens * b.idleDays) - (a.tokens * a.idleDays))
         .slice(0, 6)
 
+      const sparkFor = cwd => {
+        const bucket = data.projectDays?.[cwd] ?? {}
+        const out = []
+        for (let index = Math.min(days, 400) - 1; index >= 0; index -= 1) {
+          const date = new Date(Date.now() - index * ACTIVITY_DAY)
+          const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+          out.push(bucket[key] ?? 0)
+        }
+        return out
+      }
+
       const statusParts = [
-        { label: t('pending'), value: props.counts.pending, color: '#f0a35e' },
-        { label: t('unread'), value: props.counts.unread, color: '#4fbf82' },
-        { label: t('running'), value: props.counts.running, color: '#5b8cff' },
-        { label: t('done'), value: props.counts.done, color: '#67c98a' },
-        { label: t('idle'), value: props.counts.idle, color: '#4a505d' },
+        { label: t('pending'), value: liveCounts.pending, color: '#f0a35e' },
+        { label: t('unread'), value: liveCounts.unread, color: '#4fbf82' },
+        { label: t('running'), value: liveCounts.running, color: '#5b8cff' },
+        { label: t('done'), value: liveCounts.done, color: '#67c98a' },
+        { label: t('idle'), value: liveCounts.idle, color: '#4a505d' },
       ]
 
       const kpi = (label, value, unit, hint) => h('div', { key: label, className: 'bt-act-kpi' },
@@ -1305,13 +1421,14 @@ window.__ModuleLoader__.load({
           h('h3', null, title), h('span', null, hint), h('i', null)),
         children)
 
+      const windowLabel = days >= 400 ? '' : t('activityDaysUnit', { days })
       const rhythm = section(t('sectionRhythm'), t('sectionRhythmHint'),
         h('div', null,
           h('div', { className: 'bt-act-kpis' },
-            kpi(t('activityKpiSpend'), shortCount(all), 'token', `输入 ${shortCount(input)} · 输出 ${shortCount(output)}`),
-            kpi(t('activityKpiHit'), (hit * 100).toFixed(1), '%', `缓存读 ${shortCount(cacheRead)}`),
-            kpi(t('activityKpiTurns'), String(windowTurns), '', `工具调用 ${shortCount(windowTools)} 次`),
-            kpi(t('activityKpiDays'), String(activeDays), `/ ${days} 天`, '按轮次或工具调用计')),
+            kpi(t('activityKpiSpend'), shortCount(all), 'token', t('activitySpendHint', { input: shortCount(input), output: shortCount(output) })),
+            kpi(t('activityKpiHit'), (hit * 100).toFixed(1), '%', t('activityCacheHint', { value: shortCount(cacheRead) })),
+            kpi(t('activityKpiTurns'), String(windowTurns), '', t('activityToolsHint', { value: shortCount(windowTools) })),
+            kpi(t('activityKpiDays'), String(activeDays), windowLabel, days >= 400 ? t('activityAllDays') : t('activityDaysHint'))),
           h('div', { className: 'bt-act-card' },
             h('h4', null, t('activityHeatmap')),
             h('p', { className: 'bt-act-hint' }, t('activityHeatmapHint')),
@@ -1323,20 +1440,26 @@ window.__ModuleLoader__.load({
               h(MiniTrend, { series, field: 'turns', color: '#7c9cff', label: t('activityTurns') }),
               h(MiniTrend, { series, field: 'tools', color: '#67c98a', dash: true, label: t('activityTools') })))))
 
+      const header = (key, label) => h('th', {
+        className: 'is-sortable' + (sortKey === key ? ' is-on' : ''),
+        'aria-sort': sortKey === key ? 'descending' : 'none',
+        onClick: () => setSortKey(key),
+      }, label + (sortKey === key ? ' ↓' : ''))
+
       const projectRows = shownProjects.map((project, index) => {
-        const tokens = project.input + project.output
-        const idle = (data.sessionsLite ?? []).filter(session => session.cwd === project.cwd && session.idleDays >= 3).length
-        const color = ACTIVITY_PALETTE[index % ACTIVITY_PALETTE.length]
         const name = project.cwd.split('/').filter(Boolean).pop() ?? project.cwd
+        const color = PALETTE[index % PALETTE.length]
+        const share = project.tokens / totalTokens * 100
         return h('tr', { key: project.cwd || String(index) },
           h('td', null, h('span', { className: 'bt-act-proj' }, h('i', { style: { background: color } }), h('b', { title: project.cwd }, name))),
+          h('td', null, h(Spark, { values: sparkFor(project.cwd), color })),
           h('td', { className: 'is-num' }, String(project.sessions)),
           h('td', { className: 'is-num' }, String(project.turns)),
           h('td', { className: 'is-num' },
-            h('span', { className: 'bt-act-share' }, h('i', { style: { width: `${(tokens / maxProject * 100).toFixed(1)}%`, background: color } })),
-            h('span', { className: 'bt-act-share-num' }, `${(tokens / Math.max(1, totalProjectTokens) * 100).toFixed(1)}%`)),
-          h('td', { className: 'is-num' }, shortCount(tokens)),
-          h('td', { className: 'is-num' + (idle >= 10 ? ' is-warn' : '') }, idle === 0 ? '—' : t('activityIdleUnit', { n: idle })))
+            h('span', { className: 'bt-act-share' }, h('i', { style: { width: `${(project.tokens / maxTokens * 100).toFixed(1)}%`, background: color } })),
+            h('span', { className: 'bt-act-share-num' }, `${share.toFixed(1)}%`)),
+          h('td', { className: 'is-num' }, shortCount(project.tokens)),
+          h('td', { className: 'is-num' + (project.idle >= 10 ? ' is-warn' : '') }, project.idle === 0 ? '—' : t('activityIdleUnit', { n: project.idle })))
       })
 
       const spend = section(t('sectionSpend'), t('sectionSpendHint'),
@@ -1345,19 +1468,20 @@ window.__ModuleLoader__.load({
             h('table', { className: 'bt-act-table' },
               h('thead', null, h('tr', null,
                 h('th', null, t('activityProjects')),
+                h('th', null, t('activityShape')),
                 h('th', null, t('activitySessions')),
-                h('th', null, t('activityTurns')),
+                header('turns', t('activityTurns')),
                 h('th', null, t('activityShare')),
-                h('th', null, t('activitySpend')),
-                h('th', null, t('activityIdle')))),
+                header('tokens', t('activitySpend')),
+                header('idle', t('activityIdle')))),
               h('tbody', null, projectRows),
-              h('tfoot', null, h('tr', null, h('td', { colSpan: 6 },
+              h('tfoot', null, h('tr', null, h('td', { colSpan: 7 },
                 t('activityRest', { n: rest.length, sessions: restSessions, tokens: shortCount(restTokens) })))))),
           h('div', { className: 'bt-act-col' },
             h('div', { className: 'bt-act-card' },
               h('h4', null, t('activityCost')),
-              h('div', { className: 'bt-act-hit' }, h('b', null, `${(hit * 100).toFixed(1)}%`), h('span', null, '输入走缓存')),
-              [['输入', input, '#7c9cff'], ['输出', output, '#67c98a'], ['缓存读', cacheRead, '#f0a35e']].map(entry => h('div', { key: entry[0], className: 'bt-act-costrow' },
+              h('div', { className: 'bt-act-hit' }, h('b', null, `${(hit * 100).toFixed(1)}%`), h('span', null, t('activityHitHint'))),
+              [[t('activityCostInput'), input, '#7c9cff'], [t('activityCostOutput'), output, '#67c98a'], [t('activityCostCache'), cacheRead, '#f0a35e']].map(entry => h('div', { key: entry[0], className: 'bt-act-costrow' },
                 h('span', null, entry[0]),
                 h('span', { className: 'bt-act-track' }, h('i', { style: { width: `${Math.max(1.5, entry[1] / Math.max(1, all) * 100).toFixed(1)}%`, background: entry[2] } })),
                 h('b', null, shortCount(entry[1]))))),
@@ -1377,7 +1501,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'bt-act-hint' }, t('activityZombieHint')),
             h('div', { className: 'bt-act-zombies' },
               zombies.length === 0
-                ? h('div', { className: 'bt-act-hint' }, t('activityEmpty'))
+                ? h('div', { className: 'bt-act-hint' }, t('activityZombieNone'))
                 : zombies.map(session => h('div', { key: session.id, className: 'bt-act-zrow', title: session.title || session.id },
                   h('span', { className: 'bt-act-zrow-t' }, session.title || session.id),
                   h('span', { className: 'bt-act-zrow-v' }, shortCount(session.tokens)),
@@ -1395,30 +1519,33 @@ window.__ModuleLoader__.load({
             ' · ', t('activityScanningHint')))
         : null
 
+      const empty = activeDays === 0 && sessions.length === 0 && doc.scanning !== true
+        ? h('div', { className: 'bt-empty' }, t('activityEmpty'), ' — ', t('activityEmptyHint'))
+        : null
+
       return h('div', { className: 'bt-act' },
         h('div', { className: 'bt-act-bar' },
           h('div', { className: 'bt-act-windows' },
-            WINDOWS.map(size => h('button', {
+            WINDOWS.map(([size, key]) => h('button', {
               key: size,
               type: 'button',
               className: 'bt-act-window' + (days === size ? ' is-on' : ''),
               'aria-pressed': days === size ? 'true' : 'false',
               onClick: () => setDays(size),
-            }, t(size === 7 ? 'window7' : size === 30 ? 'window30' : size === 90 ? 'window90' : 'windowAll')))),
+            }, t(key)))),
           h('div', { className: 'bt-act-status' },
             h('span', { className: 'bt-act-scan' + (doc.scanning ? ' is-busy' : '') },
               doc.scanning
                 ? t('activityScanning')
                 : t('activityStale', { time: (data.generatedAt ?? 0) === 0 ? '—' : new Date(data.generatedAt).toLocaleString(undefined, { hour12: false }).slice(5, 16) })),
             h('button', { type: 'button', className: 'bt-btn bt-act-refresh', onClick: refresh }, t('activityRefresh')))),
+        problem === null ? null : h('div', { className: 'bt-act-problem' }, problem),
         progress,
-        doc.hasPersistence === false ? h('div', { className: 'bt-empty' }, t('activityNoPersistence')) : null,
+        doc.hasPersistence === false ? h('div', { className: 'bt-act-problem' }, t('activityNoPersistence')) : null,
         rhythm,
         spend,
         health,
-        activeDays === 0 && doc.scanning !== true
-          ? h('div', { className: 'bt-empty' }, t('activityEmpty'), ' — ', t('activityEmptyHint'))
-          : null)
+        empty)
     }
 
     function OverviewPanel (props) {
@@ -1520,6 +1647,11 @@ window.__ModuleLoader__.load({
 
       // Counts describe the current filter; unfiltered they are the totals.
       const counts = Object.fromEntries([...COUNTED, 'idle'].map(status => [status, 0]))
+      const liveCounts = Object.fromEntries([...COUNTED, 'idle'].map(status => [status, 0]))
+      for (const summary of all) {
+        const status = statusOf(summary.id, statuses, snap.sessions)
+        if (liveCounts[status] !== undefined) liveCounts[status] += 1
+      }
       for (const row of rows) if (counts[row.status] !== undefined) counts[row.status] += 1
 
       // Tag picker data. Usage ignores the tag filter itself, so a chosen tag
@@ -1726,7 +1858,7 @@ window.__ModuleLoader__.load({
             onClick: () => setTab('activity'),
           }, t('tabActivity'))),
         tab === 'activity'
-          ? h(ActivityPanel, { counts })
+          ? h(ActivityPanel, { liveCounts })
           : h(React.Fragment, null,
         h('div', { className: 'bt-counts', 'aria-live': 'polite' },
           tallyChips(counts),
@@ -2160,6 +2292,17 @@ window.__ModuleLoader__.load({
 .bt-act-table{width:100%;border-collapse:collapse}
 .bt-act-table th{font-size:10px;font-weight:600;color:var(--dsw-alias-text-3,rgba(255,255,255,.6));text-align:right;padding:0 8px 6px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18));white-space:nowrap}
 .bt-act-table th:first-child{text-align:left}
+.bt-act-table th.is-sortable{cursor:pointer;user-select:none}
+.bt-act-table th.is-sortable:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
+.bt-act-table th.is-on{color:#7c9cff}
+.bt-act-spark{display:block}
+.bt-act-details{margin-top:8px}
+.bt-act-details summary{cursor:pointer;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6))}
+.bt-act-details summary:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
+.bt-act-fallback{max-height:180px;overflow:auto;margin-top:6px;border:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.18));border-radius:6px}
+.bt-act-fallback table{width:100%;border-collapse:collapse;font-size:10px}
+.bt-act-fallback td{padding:3px 6px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.12));color:var(--dsw-alias-text-3,rgba(255,255,255,.62));text-align:right;font-variant-numeric:tabular-nums}
+.bt-act-fallback td:first-child{text-align:left}
 .bt-act-table td{padding:5px 8px;border-bottom:1px solid var(--dsw-alias-border-1,rgba(127,127,127,.12));font-size:11.5px;text-align:right;font-variant-numeric:tabular-nums;color:var(--dsw-alias-text-2,rgba(255,255,255,.82));white-space:nowrap}
 .bt-act-table td:first-child{text-align:left}
 .bt-act-table tbody tr:hover{background:var(--dsw-alias-bg-3,rgba(127,127,127,.12))}
@@ -2195,6 +2338,7 @@ window.__ModuleLoader__.load({
 .bt-act-donut-legend b{color:var(--dsw-alias-text-2,rgba(255,255,255,.8));font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums}
 .bt-act-donut-num{fill:var(--dsw-alias-text-1,#e9eaee);font-size:17px;font-weight:650}
 .bt-act-donut-cap{fill:var(--dsw-alias-text-3,rgba(255,255,255,.6));font-size:9.5px}
+.bt-act-problem{font-size:10.5px;color:#f0a35e;background:rgba(240,163,94,.08);border:1px solid rgba(240,163,94,.28);border-radius:6px;padding:6px 9px}
 .bt-act-loading{padding:28px 4px;font-size:12px;color:var(--dsw-alias-text-3,rgba(255,255,255,.62))}
 @media (max-width:980px){
   .bt-act-split{grid-template-columns:1fr}

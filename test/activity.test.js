@@ -60,29 +60,28 @@ test('pruning keeps the window and drops empty projects', () => {
   assert.ok(doc.projectDays['/new'])
 })
 
-test('the summary rolls sessions up per project and keeps the series inside the window', () => {
+test('the summary ships per-session facts plus the shared series, capped to the window', () => {
   const doc = freshDoc()
   doc.generatedAt = NOON
   doc.sessions = {
     a: { cwd: '/repo/a', title: 'A one', turns: 3, tokens: { input: 100, output: 50, cacheRead: 900 }, lastPromptAt: NOON - 2 * DAY, seq: 10 },
     b: { cwd: '/repo/a', title: 'A two', turns: 1, tokens: { input: 10, output: 5, cacheRead: 90 }, lastPromptAt: NOON - 40 * DAY, seq: 4 },
-    c: { cwd: '/repo/b', title: '', turns: 0, tokens: { input: 0, output: 0, cacheRead: 0 }, lastPromptAt: 0, seq: 1 },
   }
   doc.days[dayKey(NOON)] = { turns: 4, tools: 9 }
   doc.days['2026-01-01'] = { turns: 1, tools: 1 }
   doc.projectDays['/repo/a'] = { [dayKey(NOON)]: 4, '2026-01-01': 1 }
 
-  const view = summarize(doc, { days: 30, now: NOON })
-  assert.equal(view.series.length, 1, 'only the recent day survives the 30-day window')
+  const view = summarize(doc, { capDays: 30, now: NOON })
+  assert.equal(view.series.length, 1, 'only the recent day survives the 30-day cap')
   assert.equal(view.series[0].tools, 9)
-  const projectA = view.projects.find(p => p.cwd === '/repo/a')
-  assert.equal(projectA.sessions, 2)
-  assert.equal(projectA.input, 110)
-  assert.equal(projectA.turns, 4)
-  assert.deepEqual(Object.keys(projectA.days), [dayKey(NOON)])
-  assert.equal(view.sessionsLite.length, 2, 'sessions without spend stay out of the histogram')
-  const idle = view.sessionsLite.find(s => s.id === 'b')
-  assert.equal(idle.idleDays, 40)
+  assert.deepEqual(Object.keys(view.projectDays), ['/repo/a'])
+  assert.deepEqual(Object.keys(view.projectDays['/repo/a']), [dayKey(NOON)])
+  assert.equal(view.sessions.length, 2, 'both sessions ship; the client owns the window')
+  const first = view.sessions.find(session => session.id === 'a')
+  assert.equal(first.input, 100)
+  assert.equal(first.cacheRead, 900)
+  assert.equal(first.turns, 3)
+  assert.equal(first.lastPromptAt, NOON - 2 * DAY)
 })
 
 test('a scan reads only the events appended since the last pass', async () => {
@@ -115,14 +114,18 @@ test('a scan reads only the events appended since the last pass', async () => {
   }
   const activity = createActivity({ dir: path.join(dir, 'store'), projections: [projDir], persistence, now: () => NOON })
 
+  // The first snapshot hydrates cost inline so the panel is never blank, but it
+  // has no rhythm yet: that is what the scan adds.
   let view = await activity.snapshot(30)
-  assert.equal(view.ready, false)
+  assert.equal(view.ready, true)
+  assert.equal(view.data.sessions.length, 1)
+  assert.equal(view.data.series.length, 0)
   await activity.scanNow()
   view = await activity.snapshot(30)
   assert.equal(view.ready, true)
   assert.equal(view.data.series.length, 1)
   assert.equal(view.data.series[0].turns, 1)
-  assert.equal(view.data.sessionsLite[0].title, 'first')
+  assert.equal(view.data.sessions[0].title, 'first')
   assert.deepEqual(reads, [0])
 
   // second pass: nothing was appended, so nothing is read
@@ -148,7 +151,7 @@ test('a broken projection file is skipped instead of failing the scan', async ()
   const activity = createActivity({ dir: path.join(dir, 'store'), projections: [projDir], now: () => NOON })
   await activity.scanNow()
   const view = await activity.snapshot(7)
-  assert.equal(view.data.projects.length, 0)
+  assert.equal(view.data.sessions.length, 0)
   assert.equal(view.data.series.length, 0)
   await fs.rm(dir, { recursive: true, force: true })
 })

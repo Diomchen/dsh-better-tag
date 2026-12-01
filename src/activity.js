@@ -6,8 +6,10 @@
  * - the session **projection cache** (plain JSON, milliseconds) answers "what did
  *   it cost": token buckets, turns, last prompt time, title, cwd;
  * - the session **logs** answer "when was it busy", which no projection stores.
- *   They are read through the Host's own `sessionPersistence` service, so this
- *   package never learns the log format and never ships a zstd decoder.
+ *   They are read through the Host's own `sessionPersistence` service: this
+ *   package never decodes the on-disk container (zstd frames, JSONL framing)
+ *   and never ships a decoder. It does read event kinds and their timestamps
+ *   through that service's public shape.
  *
  * Everything lands in one small JSON document under the plugin's storage dir.
  * A later pass only reads the events appended since the previous pass, keyed by
@@ -92,61 +94,45 @@ export function pruneDays (doc, now = Date.now(), keepDays = KEEP_DAYS) {
 }
 
 /**
- * Shape the cached document into what the panel needs, limited to `days`.
+ * Shape the cached document into per-session facts plus the shared time series.
  *
- * Sessions are reported individually (histogram + zombies) and rolled up per
- * project (the table); the time series is summed across projects.
+ * Windows are a *view* concern: the panel owns the 7/30/90/all switch and
+ * aggregates these facts itself, so every number on screen moves together. Only
+ * the heatmap stays lifetime — weekday × hour cannot be re-derived per window
+ * without hundred-thousands of extra buckets.
  */
-export function summarize (doc, { days = 180, now = Date.now() } = {}) {
-  const cutoff = now - days * DAY
+export function summarize (doc, { capDays = 400, now = Date.now() } = {}) {
+  const cutoff = dayKey(now - capDays * DAY)
   const series = []
   for (const [date, bucket] of Object.entries(doc.days)) {
-    const time = Date.parse(`${date}T00:00:00`)
-    if (Number.isFinite(time) && time >= cutoff) series.push({ date, turns: bucket.turns ?? 0, tools: bucket.tools ?? 0 })
+    if (date < cutoff) continue
+    series.push({ date, turns: bucket.turns ?? 0, tools: bucket.tools ?? 0 })
   }
   series.sort((a, b) => a.date.localeCompare(b.date))
 
-  const projects = new Map()
-  const sessionsLite = []
+  const projectDays = {}
+  for (const [cwd, bucket] of Object.entries(doc.projectDays)) {
+    const days = {}
+    for (const [date, turns] of Object.entries(bucket)) if (date >= cutoff) days[date] = turns
+    if (Object.keys(days).length > 0) projectDays[cwd] = days
+  }
+
+  const sessions = []
   for (const [id, record] of Object.entries(doc.sessions)) {
-    const cwd = typeof record?.cwd === 'string' ? record.cwd : ''
     const tokens = record?.tokens ?? {}
-    const input = Number(tokens.input) || 0
-    const output = Number(tokens.output) || 0
-    const cacheRead = Number(tokens.cacheRead) || 0
-    const turns = Number(record?.turns) || 0
-    const entry = projects.get(cwd) ?? { cwd, sessions: 0, input: 0, output: 0, cacheRead: 0, turns: 0, days: {} }
-    entry.sessions += 1
-    entry.input += input
-    entry.output += output
-    entry.cacheRead += cacheRead
-    entry.turns += turns
-    for (const [date, value] of Object.entries(doc.projectDays[cwd] ?? {})) {
-      const time = Date.parse(`${date}T00:00:00`)
-      if (Number.isFinite(time) && time >= cutoff) entry.days[date] = value
-    }
-    projects.set(cwd, entry)
-
-    const lastPromptAt = Number(record?.lastPromptAt)
-    if (input + output > 0 && Number.isFinite(lastPromptAt)) {
-      sessionsLite.push({
-        id,
-        cwd,
-        title: typeof record?.title === 'string' ? record.title : '',
-        tokens: input + output,
-        idleDays: Math.max(0, Math.floor((now - lastPromptAt) / DAY)),
-      })
-    }
+    sessions.push({
+      id,
+      cwd: typeof record?.cwd === 'string' ? record.cwd : '',
+      title: typeof record?.title === 'string' ? record.title : '',
+      input: Number(tokens.input) || 0,
+      output: Number(tokens.output) || 0,
+      cacheRead: Number(tokens.cacheRead) || 0,
+      turns: Number(record?.turns) || 0,
+      lastPromptAt: Number(record?.lastPromptAt) || 0,
+    })
   }
 
-  return {
-    generatedAt: doc.generatedAt,
-    days: series.filter(entry => entry.turns + entry.tools > 0).length,
-    series,
-    hours: doc.hours,
-    projects: [...projects.values()].filter(entry => entry.sessions > 0),
-    sessionsLite,
-  }
+  return { generatedAt: doc.generatedAt, series, hours: doc.hours, projectDays, sessions }
 }
 
 /**
@@ -155,7 +141,7 @@ export function summarize (doc, { days = 180, now = Date.now() } = {}) {
  * The cache is plain JSON (no decode), and it is where DSH already keeps the
  * token totals. A missing or half-written file is skipped, never fatal.
  */
-export async function readProjections (dirs, log = console) {
+export async function readProjections (dirs) {
   const out = new Map()
   for (const dir of dirs) {
     let names
@@ -164,8 +150,8 @@ export async function readProjections (dirs, log = console) {
       if (!name.endsWith('.json')) continue
       let record
       try {
-        const raw = await fs.readFile(path.join(dir, name), 'utf8')
-        record = JSON.parse(raw)?.record ?? JSON.parse(raw)
+        const parsed = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'))
+        record = parsed?.record ?? parsed
       } catch {
         continue
       }
@@ -226,16 +212,22 @@ export function createActivity ({ dir, projections = [], persistence = undefined
   }
 
   /** One pass: cost from projections, timing from whatever the logs appended. */
+  /** Read the cheap half (projection cache) and merge it into the document. */
+  async function hydrateCosts () {
+    const costs = await readProjections(projections)
+    for (const [id, record] of costs) {
+      doc.sessions[id] = { ...(doc.sessions[id] ?? {}), ...record }
+    }
+    return costs.size
+  }
+
   async function scan () {
     if (scanning) return
     scanning = true
     lastError = null
     try {
       await load()
-      const costs = await readProjections(projections, log)
-      for (const [id, record] of costs) {
-        doc.sessions[id] = { ...(doc.sessions[id] ?? {}), ...record }
-      }
+      await hydrateCosts()
 
       let snapshots = []
       if (persistence !== undefined && typeof persistence.list === 'function') {
@@ -259,7 +251,9 @@ export function createActivity ({ dir, projections = [], persistence = undefined
         let handle
         try {
           handle = await persistence.open(id, 'read')
-          const offset = Number.isFinite(seen) && seen >= 0 ? seen + 1 : 0
+          const inherited = Number(header.inheritedEventCount)
+          const floor = Number.isFinite(inherited) && inherited > 0 ? inherited : 0
+          const offset = Number.isFinite(seen) && seen >= 0 ? seen + 1 : floor
           const result = await handle.read(offset, MAX_READ)
           const events = Array.isArray(result?.events) ? result.events : []
           foldEvents(doc, events, cwd)
@@ -295,15 +289,19 @@ export function createActivity ({ dir, projections = [], persistence = undefined
       if (!scanning) void scan()
     },
     /** Everything the endpoint needs, including how far the scan has got. */
-    async snapshot (days = 180) {
+    async snapshot (days = 400) {
       await load()
+      // The first paint should already show cost: read the projection cache
+      // inline (a few hundred small files) instead of waiting for the scan.
+      if (Object.keys(doc.sessions).length === 0) await hydrateCosts()
+      if (!doc.generatedAt) doc.generatedAt = now()
       return {
         scanning,
         progress,
         error: lastError,
         ready: doc.generatedAt > 0,
         hasPersistence: persistence !== undefined,
-        data: summarize(doc, { days, now: now() }),
+        data: summarize(doc, { capDays: days, now: now() }),
       }
     },
     /** Test seam: run one pass synchronously and hand back nothing. */
