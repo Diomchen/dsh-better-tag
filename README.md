@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/banner.png" alt="dsh-better-tag：给会话贴扁平标签，落一枚持久的完成章" width="100%">
+  <img src="https://raw.githubusercontent.com/Diomchen/dsh-better-tag/main/docs/banner.png" alt="dsh-better-tag：给会话贴扁平标签，落一枚持久的完成章，并按项目看清节奏与花费" width="100%">
 </p>
 
 <h1 align="center">dsh-better-tag</h1>
 
-<p align="center">给 <b>DeepSeek Harness</b> 的会话贴扁平标签，并落一枚持久的「完成」章。</p>
+<p align="center">给 <b>DeepSeek Harness</b> 的会话贴扁平标签、落一枚持久的「完成」章，并在总览里看清节奏与花费。</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-better-tag"><img alt="npm" src="https://img.shields.io/npm/v/dsh-better-tag?color=7c9cff"></a>
@@ -29,7 +29,7 @@ DSH 原生的状态点回答的是「AI 交回了没有」：待你、交回未�
 | 行悬停 / `…` 菜单 | ✓ 落章、取消章；「标签…」打开选择器（触屏兜底） |
 | 会话标题旁 | 最多 3 枚标签 + `+N`；点芯片或「+ 标签」直接增删 |
 | 侧栏「会话总览」 | 跨全部 workspace：**按项目分组**（组头带计数、可折叠）、**标签多选 + 搜索**、全部包含/任一、归档开关、平铺/分组切换、点行进入会话 |
-| 总览「活动」页 | **节律**（周×小时热力图 + 每日活跃）、**投入**（项目表、成本结构、会话花费分布）、**健康**（该回头看的会话、当前状态）；默认近 7 天，可切 30/90/全部 |
+| 总览「活动」页 | **节律**（热力图两种视角：周×小时 / 近一年日历，另有每日活跃曲线）、**投入**（项目表、成本结构、会话花费分布）、**健康**（该回头看的会话、当前状态）；默认近 7 天，可切 30/90/全部 |
 | 标签选择器 | 搜索/新建合一、勾选/取消、每行色点就地改色、管理标签、**临时标签**（不入标签库，随会话持久化） |
 | 管理标签 | 标签多时搜索、改名、色点改色、删除（级联移除所有引用） |
 | 标签包 | 导出 JSON 分享；导入按名字合并，冲突保留本地并报告 |
@@ -133,19 +133,22 @@ dsh plugin --profile web add github:Diomchen/dsh-better-tag
 3. **找回来**：点侧栏的「会话总览」，按项目分组看「我这个项目还有多少活」；组头与顶部计数给「待你 / AI 已交回 / 进行中 / 已完成」，在标签框里多选收窄，勾「显示归档」把归档会话也拉出来。
 4. **分享一套标签**：总览 →「导出标签包」；别人「导入标签包」后按名字合并，同名不同色会保留本地颜色并报告冲突。
 5. **随手记**：选择器里可以打**临时标签**——不入标签库、跟着这条会话存；常用的话点「固定」收进标签库。
+6. **看节奏与花费**：总览切到「活动」，先看「什么时候在干」（热力图切「日历」看近一年），再看「钱落在哪个项目」，最后看「哪些会话花了钱又很久没动」。
 
 ## 它怎么工作
 
 - **Host 半边**把标签与会话记录写成 `~/.dsh/storages/better-tag/state.json`（尊重 `DSH_HOME`），原子写、串行化，不写会话日志、不注册模型工具。
+- **活动统计**另存 `~/.dsh/storages/better-tag/activity.json`：按会话、按天、按周×小时的聚合，400 天上限。首次打开活动页会读一遍历史会话日志（约 5–8 秒，带进度条），之后只读新增事件；日志由 Host 自己的 `sessionPersistence` 解码，插件不解析日志容器格式、也没有 zstd 依赖。
 - **Client 半边**通过同源回环接口 `/dsh-better-tag/v1/*` 读写；写入走乐观状态替换，窗口重新可见时重拉。
 - **完成章**监听 `api-session/activity`：会话出现新用户消息时自动解除。
 - **fork**：子会话继承父会话的标签（含临时标签），不继承完成章。优先包 `sessionController.fork`，并以 `session/created` 事件兜底。
 
 ## 数据与隐私
 
-- 数据只在本机：`~/.dsh/storages/better-tag/state.json`（或 `$DSH_HOME/storages/better-tag/state.json`）。
+- 数据只在本机：`~/.dsh/storages/better-tag/state.json`（标签与完成章）与 `activity.json`（活动聚合，可随时删除，下次打开重建）（都在 `$DSH_HOME/storages/better-tag/` 下）。
 - 回环接口只接受本机请求；所有写请求必须带自定义请求头 `x-better-tag: 1`，跨站页面无法在不触发预检的情况下伪造。
-- 不发网络请求、不调用模型、不读会话正文，也不改会话日志。
+- 不发网络请求、不调用模型、不改会话日志。
+- 活动统计只从会话日志里取**事件类型与时间戳**（`turn/start`、`tool/call`）来数轮次和工具调用，不读正文、不存正文；花费来自 DSH 已有的会话投影缓存。
 - 删掉插件不会自动删数据；要清空就删上面那个目录。
 
 ## 兼容性
