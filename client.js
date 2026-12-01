@@ -1174,34 +1174,70 @@ window.__ModuleLoader__.load({
     }
 
     /** One mini trend panel; `field` picks the series out of the window. */
-    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 72 }) {
+    function MiniTrend ({ series, field, color, dash = false, label, width = 420, height = 76 }) {
+      const [active, setActive] = useState(null)
       const values = series.map(entry => entry[field] ?? 0)
       const max = Math.max(1, ...values)
       const total = values.reduce((sum, value) => sum + value, 0)
       const pad = 22
       const x = index => pad + (index * (width - pad * 2) / Math.max(1, values.length - 1))
-      const y = value => height - 14 - (value / max) * (height - 28)
+      const y = value => height - 16 - (value / max) * (height - 32)
       const points = values.map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ')
-      const area = `${points} L${x(values.length - 1).toFixed(1)},${height - 14} L${pad},${height - 14} Z`
+      const area = `${points} L${x(values.length - 1).toFixed(1)},${height - 16} L${pad},${height - 16} Z`
       const stride = Math.max(1, Math.ceil(series.length / 5))
       const ticks = series.map((entry, index) => index % stride === 0
         ? h('span', { key: `t${index}` }, entry.date.slice(5))
         : null)
+
+      // Hovering anywhere in the plot snaps to the nearest day; arrow keys walk
+      // the same cursor so the values are reachable without a mouse.
+      const pick = event => {
+        const box = event.currentTarget.getBoundingClientRect()
+        const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(1, box.width)))
+        const index = Math.round(ratio * (values.length - 1))
+        setActive({ index, event, box })
+      }
+      const step = delta => setActive(current => {
+        const index = Math.min(values.length - 1, Math.max(0, (current?.index ?? 0) + delta))
+        return { index }
+      })
+      const focus = active === null ? null : series[active.index]
+      const focusValue = focus === null ? 0 : focus[field] ?? 0
+
       return h('div', { className: 'bt-act-panel' },
         h('div', { className: 'bt-act-panel-head' },
           h('span', { style: { color } }, label),
-          h('span', { className: 'bt-act-panel-meta' }, `峰 ${shortCount(max)} · 合计 ${shortCount(total)}`)),
-        h('svg', {
-          viewBox: `0 0 ${width} ${height}`, width: '100%', height, role: 'img',
-          'aria-label': `${label}: ${total} in this window, peak ${max}`,
+          h('span', { className: 'bt-act-panel-meta' + (focus === null ? '' : ' is-live') },
+            focus === null
+              ? t('activityPeak', { peak: shortCount(max), total: shortCount(total) })
+              : `${focus.date} · ${shortCount(focusValue)}`)),
+        h('div', {
+          className: 'bt-act-plot',
+          tabIndex: 0,
+          role: 'img',
+          'aria-label': `${label}: ${total} total, peak ${max}. Use arrow keys to read each day.`,
+          onKeyDown: event => {
+            if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1) }
+            if (event.key === 'ArrowRight') { event.preventDefault(); step(1) }
+            if (event.key === 'Escape') setActive(null)
+          },
+          onBlur: () => setActive(null),
         },
-        h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 14, y2: height - 14 }),
+        h('svg', {
+          viewBox: `0 0 ${width} ${height}`, width: '100%', height, 'aria-hidden': true,
+          onMouseMove: pick,
+          onMouseLeave: () => setActive(null),
+        },
+        h('line', { className: 'bt-act-axis-line', x1: pad, x2: width - pad, y1: height - 16, y2: height - 16 }),
         dash ? null : h('path', { d: area, fill: color, fillOpacity: 0.14 }),
         h('path', {
           d: points, fill: 'none', stroke: color, strokeWidth: 1.7, strokeLinejoin: 'round',
           strokeDasharray: dash ? '4 3' : undefined,
-        })),
-        h('div', { className: 'bt-act-axis-row' }, ticks))
+        }),
+        active === null ? null : h('g', null,
+          h('line', { x1: x(active.index), x2: x(active.index), y1: 6, y2: height - 16, stroke: color, strokeOpacity: 0.35, strokeWidth: 1 }),
+          h('circle', { cx: x(active.index), cy: y(values[active.index]), r: 3.2, fill: color, stroke: '#141519', strokeWidth: 1.5 }))),
+        h('div', { className: 'bt-act-axis-row' }, ticks)))
     }
 
     /**
@@ -1230,6 +1266,7 @@ window.__ModuleLoader__.load({
 
     /** 7 × 24 grid; every cell answers a keyboard focus with its own value. */
     function HeatGrid ({ hours }) {
+      const [active, setActive] = useState(null)
       const names = String(translate('activityWeekdays') ?? '').split(',')
       const max = Math.max(1, ...hours.flat())
       const peak = { day: 0, hour: 0, value: 0 }
@@ -1254,7 +1291,10 @@ window.__ModuleLoader__.load({
             tabIndex: 0,
             role: 'img',
             'aria-label': `${t('activityHeatmap')} ${names[day]} ${hour}:00 · ${value}`,
-            title: `${names[day]} ${hour}:00 · ${value}`,
+            onMouseEnter: () => setActive({ day, hour, value }),
+            onMouseLeave: () => setActive(null),
+            onFocus: () => setActive({ day, hour, value }),
+            onBlur: () => setActive(null),
           }))
         })
       })
@@ -1269,7 +1309,10 @@ window.__ModuleLoader__.load({
                 h('td', null, `${hour}:00`),
                 h('td', null, String(value))))))))),
         h('div', { className: 'bt-act-heat-foot' },
-          h('span', null, t('activityBusiest', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })),
+          h('span', { className: 'bt-act-callout' + (active === null ? '' : ' is-live') },
+            active === null
+              ? t('activityBusiest', { day: t('activityWeekday', { day: names[peak.day] ?? '' }), hour: `${peak.hour}–${peak.hour + 1}`, count: peak.value })
+              : `${t('activityWeekday', { day: names[active.day] ?? '' })} ${active.hour}:00–${active.hour + 1}:00 · ${active.value}`),
           h('span', { className: 'bt-act-scale' }, '0',
             [0, 0.25, 0.5, 0.75, 1].map(step => h('i', {
               key: step,
@@ -1284,11 +1327,14 @@ window.__ModuleLoader__.load({
       const height = 24
       const max = Math.max(1, ...values)
       const points = values.map((value, index) => `${(index * width / Math.max(1, values.length - 1)).toFixed(1)},${(height - 3 - (value / max) * (height - 6)).toFixed(1)}`).join(' ')
-      return h('svg', { viewBox: `0 0 ${width} ${height}`, width, height: height, 'aria-hidden': true, className: 'bt-act-spark' },
+      return h('svg', {
+        viewBox: `0 0 ${width} ${height}`, width, height: height, 'aria-hidden': true, className: 'bt-act-spark',
+      },
         h('polyline', { points, fill: 'none', stroke: color ?? '#7c9cff', strokeWidth: 1.4, opacity: 0.85 }))
     }
 
     function StatusDonut ({ parts }) {
+      const [active, setActive] = useState(null)
       const total = parts.reduce((sum, part) => sum + part.value, 0) || 1
       const size = 116
       const radius = size / 2 - 10
@@ -1298,7 +1344,11 @@ window.__ModuleLoader__.load({
         const length = (part.value / total) * circumference
         const arc = h('circle', {
           key: part.label,
-          cx: size / 2, cy: size / 2, r: radius, fill: 'none', stroke: part.color, strokeWidth: 10,
+          cx: size / 2, cy: size / 2, r: radius, fill: 'none', stroke: part.color,
+          strokeWidth: active === part.label ? 13 : 10,
+          opacity: active === null || active === part.label ? 1 : 0.35,
+          onMouseEnter: () => setActive(part.label),
+          onMouseLeave: () => setActive(null),
           strokeDasharray: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`,
           strokeDashoffset: (-offset).toFixed(2),
           transform: `rotate(-90 ${size / 2} ${size / 2})`,
@@ -1309,8 +1359,9 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'bt-act-donut' },
         h('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, role: 'img', 'aria-label': parts.map(part => `${part.label} ${part.value}`).join('，') },
           arcs,
-          h('text', { x: size / 2, y: size / 2 - 1, textAnchor: 'middle', className: 'bt-act-donut-num' }, String(parts.reduce((sum, part) => sum + part.value, 0))),
-          h('text', { x: size / 2, y: size / 2 + 13, textAnchor: 'middle', className: 'bt-act-donut-cap' }, t('total'))),
+          h('text', { x: size / 2, y: size / 2 - 1, textAnchor: 'middle', className: 'bt-act-donut-num' },
+            String(active === null ? parts.reduce((sum, part) => sum + part.value, 0) : parts.find(part => part.label === active)?.value ?? 0)),
+          h('text', { x: size / 2, y: size / 2 + 13, textAnchor: 'middle', className: 'bt-act-donut-cap' }, active ?? t('total'))),
         h('div', { className: 'bt-act-donut-legend' },
           parts.map(part => h('span', { key: part.label },
             h('i', { style: { background: part.color } }),
@@ -1322,6 +1373,7 @@ window.__ModuleLoader__.load({
       const [doc, setDoc] = useState(null)
       const [days, setDays] = useState(7)
       const [sortKey, setSortKey] = useState('tokens')
+      const [histActive, setHistActive] = useState(null)
       const [problem, setProblem] = useState(null)
       const [pollLeft, setPollLeft] = useState(0)
       const [tick, setTick] = useState(0)
@@ -1518,10 +1570,20 @@ window.__ModuleLoader__.load({
                 h('h4', null, t('activityDist')),
                 h(HelpTip, { text: t('activityDistHint') })),
               h('div', { className: 'bt-act-hist' },
-                histogram.map((count, index) => h('div', { key: bucketLabels[index], className: 'bt-act-hist-col', title: `${bucketLabels[index]} · ${count}` },
-                  h('span', { className: 'bt-act-hist-num' }, String(count)),
-                  h('i', { style: { height: `${Math.max(2, count / Math.max(1, ...histogram) * 70)}px` } }),
-                  h('span', { className: 'bt-act-hist-label' }, bucketLabels[index]))))))))
+                histogram.map((count, index) => h('button', {
+                  key: bucketLabels[index],
+                  type: 'button',
+                  className: 'bt-act-hist-col',
+                  'aria-label': `${bucketLabels[index]}: ${count}`,
+                  onMouseEnter: () => setHistActive(index),
+                  onMouseLeave: () => setHistActive(null),
+                  onFocus: () => setHistActive(index),
+                  onBlur: () => setHistActive(null),
+                  onClick: () => setHistActive(current => current === index ? null : index),
+                },
+                h('span', { className: 'bt-act-hist-num' + (histActive === index ? ' is-live' : '') }, String(count)),
+                h('i', { style: { height: `${Math.max(2, count / Math.max(1, ...histogram) * 70)}px` } }),
+                h('span', { className: 'bt-act-hist-label' + (histActive === index ? ' is-live' : '') }, bucketLabels[index]))))))))
 
       const health = section(t('sectionHealth'), t('sectionHealthHint'),
         h('div', { className: 'bt-act-split' },
@@ -2335,6 +2397,17 @@ window.__ModuleLoader__.load({
 .bt-act-card-head h4{margin:0}
 .bt-act-kpi-k{display:flex;align-items:center;gap:1px}
 .bt-act-spark{display:block}
+.bt-act-plot{outline:none;padding:2px 0 5px}
+.bt-act-plot:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px;border-radius:5px}
+.bt-act-panel-meta.is-live{color:var(--dsw-alias-text-1,inherit);font-weight:600}
+.bt-act-callout.is-live{color:var(--dsw-alias-text-1,inherit);font-weight:600}
+.bt-act-hm-cell{transition:outline-color 120ms ease}
+.bt-act-hm-cell:hover{outline:1px solid rgba(255,255,255,.55);outline-offset:1px}
+.bt-act-hist-col{border:0;background:none;padding:0;font:inherit;cursor:default;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-width:0;color:inherit}
+.bt-act-hist-col:hover i,.bt-act-hist-col:focus-visible i{opacity:1;filter:brightness(1.15)}
+.bt-act-hist-col:focus-visible{outline:2px solid #8ab4ff;outline-offset:2px;border-radius:4px}
+.bt-act-hist-num.is-live,.bt-act-hist-label.is-live{color:var(--dsw-alias-text-1,inherit)}
+.bt-act-donut circle{transition:stroke-width 140ms ease,opacity 140ms ease;cursor:default}
 .bt-act-details{margin-top:8px}
 .bt-act-details summary{cursor:pointer;font-size:10px;color:var(--dsw-alias-text-3,rgba(255,255,255,.6))}
 .bt-act-details summary:hover{color:var(--dsw-alias-text-2,rgba(255,255,255,.78))}
